@@ -17,6 +17,13 @@ The executable bundles Python and Paho MQTT. ZFS, Docker, and the local `mail` c
 
 The included executable reports **0.0.20** and was built on Linux x86_64
 with Python 3.14.4, glibc 2.43, PyInstaller 6.22.3, and Paho MQTT 2.1.0.
+It was rebuilt on **2026-12-02** using the documented manual Python venv steps
+and `dependencies.txt`. Its SHA-256 is:
+
+```text
+00f62ec0c13d8d946eafd9d5ca1126c14d8725c1cd4f49da4a9258e9c4048ef0
+```
+
 It passed informational CLI and private-worker import checks on the build host.
 Other distributions, architectures, and older glibc versions were not tested;
 use `./build-pyinstaller.sh` on the intended target platform when needed.

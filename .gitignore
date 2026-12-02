@@ -17,9 +17,12 @@ __pycache__/
 .pytest_cache/
 build/
 .venv-build/
+.venv/
+venv/
 .build-pyinstaller/
 dist/*
 !dist/README.md
+!dist/SnapBeforeWatchTower
 *.egg-info/
 
 # Private runtime configuration and host-specific dataset lists (not distributed).

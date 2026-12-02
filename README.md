@@ -63,6 +63,60 @@ paths inside TOML are still resolved against the copied TOML file's directory.
 
 ## Standalone PyInstaller build
 
+Build on Linux with Python 3.11+ and Python's `venv` support installed. On
+Debian/Ubuntu, install the matching `python3-venv` package if `python3 -m venv`
+is unavailable. Build as your ordinary user; building does not require root,
+ZFS, Docker, mail setup, or a connection to an MQTT broker.
+
+### Build manually in a Python virtual environment
+
+From the project directory, create and activate a dedicated virtual environment,
+then install the pinned build dependencies:
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r dependencies.txt
+```
+
+`dependencies.txt` installs PyInstaller and Paho MQTT, including their required
+transitive dependencies. Paho is bundled into the executable for optional MQTT
+reporting. `requirements-build.txt` forwards to this same list for compatibility;
+`requirements-mqtt.txt` remains the smaller dependency list for running the
+Python source with MQTT enabled.
+
+Build with the supplied spec, keeping temporary work and caches separate from
+the executable:
+
+```bash
+mkdir -p .build-pyinstaller/work .build-pyinstaller/config
+PYINSTALLER_CONFIG_DIR="$PWD/.build-pyinstaller/config" \
+  python -m PyInstaller --noconfirm --clean \
+  --workpath .build-pyinstaller/work \
+  --distpath dist \
+  SnapBeforeWatchTower.spec
+
+./dist/SnapBeforeWatchTower --help
+./dist/SnapBeforeWatchTower --version
+deactivate
+```
+
+`--workpath` holds intermediate build files, `PYINSTALLER_CONFIG_DIR` holds
+PyInstaller cache/config files, and `--distpath` selects the executable output.
+`--clean` clears PyInstaller caches; `--noconfirm` permits replacing the prior
+generated executable. Use a project copy where that replacement is intended.
+Keep only `SnapBeforeWatchTower` and `README.md` in `dist/`; the automated helper
+below also enforces that check and removes stale output before building.
+
+The final file is **`dist/SnapBeforeWatchTower`**. Commit that executable and the
+source/build instructions. `.venv/`, `venv/`, `.venv-build/`, `build/`,
+`.build-pyinstaller/`, Python bytecode and caches are ignored and must not be
+committed. After deactivating the environment, the manual build's temporary
+files can be removed with `rm -rf -- .venv .build-pyinstaller` from this project
+directory; the executable in `dist/` remains.
+
+### Automated build
+
 A pinned PyInstaller build recipe is included. Inspect its options and source version before building:
 
 ```bash

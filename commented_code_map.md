@@ -190,13 +190,14 @@ This map describes the current application, why each function/class exists, and 
 - `configs/config.example.md` — supplemental human-readable reference for the current TOML-driven interface. It documents `-c CONFIG`, `-h`/`--help`, `--version`, and every supported TOML setting, but is never parsed by the application.
 - `configs/datasets.example.txt` — minimal two-line example of the dataset-list format consumed by `dataset_file`.
 - `requirements-mqtt.txt` — optional Paho MQTT dependency list required when MQTT_JSON_Status or LiveMQTTEnabled is true, including dry-run because failures still publish.
-- `requirements-build.txt` — pinned build-only dependency list containing PyInstaller and Paho MQTT.
+- `dependencies.txt` — shared pinned PyInstaller/Paho MQTT build dependency list, installed inside the manual or automated Python virtual environment. pip resolves the required transitive dependencies.
+- `requirements-build.txt` — compatibility include for dependencies.txt, keeping existing installation commands usable without duplicate dependency pins.
 - `SnapBeforeWatchTower.spec` — one-file PyInstaller recipe; `collect_submodules('paho')` ensures all MQTT modules are bundled even though the application validates/imports Paho dynamically.
 - `build-pyinstaller.sh` — reproducible build entry point. It recreates one gitignored `.build-pyinstaller/` workspace containing `venv/`, `pip-cache/`, PyInstaller `work/`, and PyInstaller `config/`; removes legacy root-level `build/` and `.venv-build/` locations; cleans every generated/stale `dist/` entry except the tracked `dist/README.md`; builds the one-file executable with explicit `--workpath`/`--distpath`; checks `--help`/`--version`; and fails unless `dist/` contains exactly `SnapBeforeWatchTower` and `README.md`.
 - `dist/README.md` — tracked build-output note kept beside the generated executable. The build script preserves it while removing every other stale/generated `dist/` entry.
 - `homeassistant/SnapBeforeWatchtower-mqtt-persistent-notification.yaml` — example Home Assistant MQTT status automation for SnapBeforeWatchTower. It displays the friendly title/name, bounded comment and diagnostics, listens for the typed JSON report, sends bounded Pushover success/failure/unknown notifications, and rejects dry-runs before real notifications; it uses the same typed, bounded completion actions as the supplied example.
 - `SAFETY.md` — contains the project disclaimer/liability text requested for SnapBeforeWatchTower plus a project-specific destructive ZFS/log-retention warning and the existing no-license notice.
-- `.gitignore` — excludes private operational `config*` files, runtime dataset/list files, logs, Python caches, legacy build locations, and the complete generated `.build-pyinstaller/` workspace while explicitly unignoring the shipped `configs/config-example.toml`, `configs/config.example.md`, `configs/datasets.example.txt`, and `dist/README.md` files so they remain trackable.
+- `.gitignore` — excludes private operational `config*` files, runtime dataset/list files, logs, Python caches, legacy build locations, and the complete generated `.build-pyinstaller/` workspace, and manual `.venv/` and `venv/` environments, while explicitly unignoring the shipped `configs/config-example.toml`, `configs/config.example.md`, `configs/datasets.example.txt`, `dist/README.md`, and the deliverable `dist/SnapBeforeWatchTower` files so they remain trackable.
 
 ## Additional existing test functions
 
@@ -215,14 +216,14 @@ This map describes the current application, why each function/class exists, and 
 
 ## Build commands and supporting files
 
-- `python3 -m venv PATH` — creates the isolated build interpreter. Its `python -m pip install -r requirements-build.txt` installs the pinned build tools; `PIP_CACHE_DIR` confines download cache to the build workspace.
+- `python3 -m venv PATH` — creates the isolated build interpreter. Its `python -m pip install -r dependencies.txt` installs the pinned build tools; `PIP_CACHE_DIR` confines download cache to the build workspace.
 - `rm -rf -- PATHS` in `build-pyinstaller.sh` — removes only generated build roots/legacy build directories. `find dist ... ! -name README.md -exec rm -rf ...` removes stale delivery artifacts while preserving the tracked README. Run only within a reviewed project copy.
 - `mkdir -p` creates generated directories; `cd` selects the project; `test -f`/`test -x` verify required outputs. Shell `shopt`, arrays, `case`, and count checks enforce exactly two entries in `dist/`. `printf`/`echo` print diagnostics; nonzero `exit` rejects invalid output.
 - `pyinstaller --noconfirm --clean --workpath ... --distpath ... SnapBeforeWatchTower.spec` — rebuilds the one-file delivery; work/config are isolated. `Analysis` gathers source and Paho imports, `PYZ` packages modules, and `EXE` creates the console executable without UPX. `--help`/`--version` then smoke-test it.
 - Frozen private `[executable, --mqtt-publish-worker]` — counterpart to the source MQTT child command; keeps credentials on stdin and applies the same parent timeout.
 - README commands `cp`, `nano`, and `chmod 600` prepare private operational files; `sudo python3 ... -c CONFIG` or `sudo ./dist/SnapBeforeWatchTower -c CONFIG` runs the reviewed job. `python3 -B -m unittest discover -s tests -v` runs offline tests without bytecode. `sha256sum -c manifest.sha256` verifies packaged file integrity.
 - `config.toml`, `datasets`, `AsusN14E-snaplist`, `Storage-Docker-Cleanup` — private runtime inputs excluded from distribution and explicitly ignored, including lowercase host-list names. Create local inputs from configs/ examples; the app reads only the configured dataset_file.
-- `VERSIONING.md` — complete canonical release history. `versioning.md` is an identical lowercase compatibility copy, kept synchronized for the requested filename.
+- `VERSIONING.md` — complete canonical release history. Earlier release ZIPs included a lowercase compatibility copy; the current Git tree contains only canonical `VERSIONING.md`.
 - `VERIFICATION.md` — release-specific checks and limitations. `manifest.sha256` covers every delivered project file except itself; `PACKAGE_MANIFEST.md` compares final paths/content with the supplied archive.
 - MQTT module `__main__` error guard catches worker exceptions, prints only their class name, and exits 1, preventing broker/credential text from leaking to the parent.
 
@@ -361,3 +362,13 @@ KeyboardInterrupt are observed without suppressing or replacing them.
 - `IntegratedReportingTests.test_single_connection_credentials_are_shared_in_all_canonical_enable_modes()` — tests all four canonical enable combinations and compares the exact broker/port/username/password used by live and completion, including meaningful password whitespace. Verifies standalone JSON without the example wrapper.
 - `IntegratedReportingTests.test_dataset_diagnostics_exist_with_completion_only_and_do_not_invent_destinations()` — exercises successful and failing actual coordinators with mocked storage and live disabled; verifies typed result/exit codes, configured sources, real failure reasons, unattempted skips and no fabricated backup destination.
 - The root configuration loader passes [mqtt] directly to canonical validation; [report].title remains a mail/friendly fallback outside MQTT configuration. Startup policy logs name MQTT_JSON_Status, SendMQTTOnSuccess and LiveMQTTEnabled explicitly.
+
+## Manual venv build commands (2026-12-02)
+
+- `python3 -m venv .venv` creates an isolated build interpreter; `. .venv/bin/activate` selects it for subsequent `python` commands.
+- `python -m pip install -r dependencies.txt` installs the shared build tools and bundled MQTT dependency. The existing automated helper uses the same file in its own `.build-pyinstaller/venv/`.
+- `mkdir -p .build-pyinstaller/work .build-pyinstaller/config` creates the ignored temporary directories. `PYINSTALLER_CONFIG_DIR` redirects PyInstaller cache/config state there.
+- `python -m PyInstaller --noconfirm --clean --workpath .build-pyinstaller/work --distpath dist SnapBeforeWatchTower.spec` builds with the existing spec, placing the executable in dist/ and intermediate files outside it.
+- The executable's `--help` and `--version` check the built CLI without operating on datasets or sending notifications. `deactivate` leaves the manual environment; optional `rm -rf -- .venv .build-pyinstaller` removes only its environment/work directories from the project directory.
+
+No application function or runtime setting changed. The new dependency filename and README steps reuse the existing build spec/helper and preserve its safety checks.

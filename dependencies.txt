@@ -1,0 +1,7 @@
+# Install into a Python 3.11+ virtual environment:
+#   python -m pip install -r dependencies.txt
+# PyInstaller builds the standalone executable. Paho MQTT is bundled because
+# the application imports it dynamically when MQTT reporting is enabled.
+# pip also installs the transitive dependencies required by PyInstaller.
+pyinstaller==6.22.3
+paho-mqtt==2.1.0

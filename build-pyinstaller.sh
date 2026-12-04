@@ -14,7 +14,7 @@ if (( $# > 0 )); then
             cat <<'HELP'
 Usage: build-pyinstaller.sh [--help | --version]
 
-With no arguments, rebuild dist/SnapBeforeWatchTower using requirements-build.txt.
+With no arguments, rebuild dist/SnapBeforeWatchTower using dependencies.txt.
 Requires Linux, Python 3.11+, venv support, and access to the pinned dependencies.
 The build replaces .build-pyinstaller/, removes legacy build/ and .venv-build/,
 and removes every dist/ entry except README.md before writing the executable.
@@ -59,7 +59,7 @@ rm -rf -- "${BUILD_ROOT}" "${PROJECT_DIR}/build" "${PROJECT_DIR}/.venv-build"
 mkdir -p -- "${BUILD_ROOT}" "${WORK_DIR}" "${CONFIG_DIR}" "${PIP_CACHE_DIR}"
 
 python3 -m venv "${VENV_DIR}"
-PIP_CACHE_DIR="${PIP_CACHE_DIR}" "${VENV_DIR}/bin/python" -m pip install -r "${PROJECT_DIR}/requirements-build.txt"
+PIP_CACHE_DIR="${PIP_CACHE_DIR}" "${VENV_DIR}/bin/python" -m pip install -r "${PROJECT_DIR}/dependencies.txt"
 
 cd "${PROJECT_DIR}"
 

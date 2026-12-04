@@ -4,6 +4,19 @@
 
 Each new created release advances by one patch step. The patch component ranges from 0 through 99: `0.0.98 -> 0.0.99 -> 0.1.0 -> 0.1.1`. Never emit `0.0.100`. Do not invent releases for intermediate edits while preparing a single release. Update this file with every release and record every code change, documentation change, and added file. Keep README.md focused on current usage and keep configuration examples and commented_code_map.md synchronized.
 
+## Branch history alignment — 2026-12-04
+
+- Merge main into SnapBeforeWatchTower-Next to reconnect their histories. Main already contains the same files as the parent of the latest Next build update; preserve the newer venv instructions, shared dependencies.txt pins, ignore rules and verified executable when resolving conflicts.
+- Regenerate checksums and rerun the regression and CLI checks. Application source, binary and version 0.0.20 remain unchanged; this merge creates no new application release or tag.
+
+## Unreleased build workflow — 2026-12-02
+
+- Add `dependencies.txt` with pinned PyInstaller and Paho MQTT dependencies. Keep `requirements-build.txt` as a compatibility include and make the existing build helper install from the shared dependency list.
+- Document a complete manual Python 3 venv build, including activation, dependency installation, isolated PyInstaller work/cache paths, executable checks, deactivation and optional temporary-file cleanup. Preserve the automated helper and its cleanup/output checks.
+- Ignore `.venv/` and `venv/` alongside the existing temporary build directories. Explicitly allow the deliverable `dist/SnapBeforeWatchTower` while excluding other generated dist files.
+- Rebuild and verify the Linux x86_64 executable from the latest Next source. Application code and its 0.0.20 version are unchanged; no new application release or tag is created by this build-workflow commit.
+- Update the code map, executable build notes, verification and file checksum/manifest records. This Git checkout uses canonical `VERSIONING.md`; historical entries describing a lowercase compatibility copy describe earlier ZIP contents, not a second file in the current Git tree.
+
 ## 0.0.20 — 2026-10-27
 
 ### One JSON completion channel and an independent shared-credential live channel

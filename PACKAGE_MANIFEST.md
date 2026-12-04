@@ -35,3 +35,5 @@ VERSIONING.md is the canonical changelog. Earlier package manifests listed a low
 | `tests/test_mqtt.py` | Unchanged |
 
 manifest.sha256 contains SHA-256 checksums for all other 26 files, excluding only itself. dist/ contains the executable and README. File modes are preserved.
+
+The 2026-12-04 main-to-Next merge retains this same 27-path set and the verified executable unchanged. Only the merge verification, changelog, this package note and checksums differ from the preceding Next build commit. The merge reconnects history without introducing a numbered application release.

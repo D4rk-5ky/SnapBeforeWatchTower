@@ -5,6 +5,12 @@ This changes the build instructions and dependency-file entry point. Application
 source, modules, tests, spec, supported options and version 0.0.20 are unchanged.
 No new release/tag is created.
 
+## Merge verification — 2026-12-04
+
+Main tip `a2d56275ec6a09d819d5490a4a043ace55f24ed5` and the parent of Next build commit `08bc80bd28c90df2b9aa26b61e8eb03446123e20` have identical Git trees. All eight merge conflicts are resolved by preserving the newer Next build contents. Before adding this verification/changelog record and regenerating checksums, the resolved tree is byte-for-byte identical to the tested Next tip.
+
+The 90-test offline suite, source/frozen CLI checks, source/spec compilation, helper syntax and ignore-rule checks are rerun for this merge. The executable SHA-256 remains unchanged. All 27 project paths remain; no build directory or virtual environment is tracked.
+
 ## Checks completed
 
 - Created a fresh Python 3 venv and installed dependencies.txt, using the existing pinned PyInstaller 6.22.3 and Paho MQTT 2.1.0 wheels with their transitive dependencies.

@@ -42,7 +42,7 @@ This map describes the current application, why each function/class exists, and 
 
 - `handle_dataset_command_failure(error_logger, dataset, exc, missing_datasets, other_failures, continue_on_missing_dataset, continue_on_other_failures)` — single policy gate shared by create/delete loops. Missing-dataset errors follow `continue_on_missing_dataset`; other checked list/destroy failures follow `continue_on_other_failures`; anything else returns unhandled so the original exception propagates immediately.
 
-- `run_cmd(cmd, logger=None, error_logger=None, check=True, dry_run=False)` — shared captured-subprocess helper. It avoids terminal spam, records failures through the error logger, raises `CommandError` when requested, and suppresses actual execution when `dry_run=True`.
+- `run_cmd(cmd, logger=None, error_logger=None, check=True, dry_run=False)` — shared captured-subprocess helper. It avoids terminal spam, records failures through the error logger, raises `CommandError` when requested, and suppresses actual execution when `dry_run=True`. Child output is decoded in the locale encoding with `errors="replace"` so bytes that are invalid there can never turn a checked failure into `UnicodeDecodeError` (which would bypass the continuation policies).
 
 - `get_newest_files(log_dir, prefix)` — finds the newest .log and .err independently by modification time, restricted to the exact escaped PREFIX-Date-* generated name pattern so overlapping prefixes do not supply another job's attachments. Independent selection preserves the application's existing mail behavior even when one file is missing.
 
@@ -54,7 +54,7 @@ This map describes the current application, why each function/class exists, and 
 
 - `parse_older_than(value)` — converts `Nd`, `Nw`, or `Nm` strings to `datetime.timedelta`. Months intentionally mean 30 days. It rejects negative, fractional, uppercase, and malformed values, integer/duration overflow, and a computed cutoff earlier than Python year 1. Overflow is normalized to `argparse.ArgumentTypeError`, which the loader converts into a configuration error before operations. TOML loading reuses this existing parser instead of duplicating retention-age logic.
 
-- `create_snapshot(logger, error_logger, dataset, dry_run=False)` — creates one timestamped managed snapshot for one dataset. In dry-run it only reports what would be created. Real ZFS failures are logged and re-raised so later logic cannot treat a failed creation as success.
+- `create_snapshot(logger, error_logger, dataset, dry_run=False)` — creates one timestamped managed snapshot for one dataset. In dry-run it only reports what would be created. Real ZFS failures are logged and re-raised so later logic cannot treat a failed creation as success. Output is decoded with replacement characters so a non-UTF-8 message still yields `CalledProcessError`.
 
 - `extract_snapshot_date(snapshot_name)` — retained original timestamp parser expecting `DateYYYY...` without the newer hyphen; it is unused by active retention. The active retention implementation performs its own regex parse because it needs the complete snapshot match.
 
@@ -66,7 +66,7 @@ This map describes the current application, why each function/class exists, and 
 
 - `print_separator(logger, error_logger=None)` — writes the existing visual separator to the selected logger so terminal/log output remains readable.
 
-- `save_docker_image_digests(logger, error_logger, log_folder, log_date, dry_run=False, prefix="SnapBeforeWatchTower")` — uses the same configured prefix as .log/.err and runs `docker images --digests` during real `create` operations and writes the output into the same timestamp group as the logs. Dry-run skips Docker. Docker failure is nonfatal but is captured as an error/warning, and partial digest output is not intentionally retained.
+- `save_docker_image_digests(logger, error_logger, log_folder, log_date, dry_run=False, prefix="SnapBeforeWatchTower")` — decodes Docker output with replacement characters; uses the same configured prefix as .log/.err and runs `docker images --digests` during real `create` operations and writes the output into the same timestamp group as the logs. Dry-run skips Docker. Docker failure is nonfatal but is captured as an error/warning, and partial digest output is not intentionally retained.
 
 - `default_log_prefix()` — derives the basename of the actual resolved source or frozen executable, without its final extension, for an empty/omitted logging prefix and the default email heading.
 
@@ -76,7 +76,7 @@ This map describes the current application, why each function/class exists, and 
 
 - `main()` — first recognizes the private `--mqtt-publish-worker` switch **only when frozen by PyInstaller**, allowing the standalone executable to act as its own bounded MQTT worker without exposing credentials on argv. Otherwise it builds the public CLI: `-c CONFIG` remains required for normal operation, standard `-h`/`--help` prints all public flags, and `--version` prints `__version__`; both informational flags exit before TOML loading or operations. Retired operational CLI flags remain rejected. After normal parsing it loads TOML, creates the optional MQTT `RunReporter` with the run name/comment, and enters the operation flow.
 
-- `run(args, reporter)` — active operation coordinator. It chooses logging, attaches the MQTT error observer, enforces root before dataset/Docker/ZFS operations, reads datasets, and executes create/delete behavior in file order. Missing-dataset errors are handled by `continue_on_missing_dataset`; other checked per-dataset `zfs list`/`zfs destroy` failures are handled by `continue_on_other_failures`. A `true` policy records the failure and moves to the next dataset, then raises an aggregate final failure after normal remaining processing/log cleanup; a `false` policy stops immediately. Snapshot-create failures that are not explicit missing-dataset errors and global/config/root/input failures remain immediately fatal. Every mail path forwards the configured log prefix, run name, fallback heading, and multiline comment, including aggregate list/destroy failures. Mail failure reports are sent whenever mail is enabled; mail success reports require `[mail].on_success=true`. The same policy applies in dry-run, whose mail subjects/intro are explicitly marked as dry-run. Empty-current-`.err` cleanup remains unchanged.
+- `run(args, reporter)` — active operation coordinator. It chooses logging, attaches the MQTT error observer, enforces root before dataset/Docker/ZFS operations, reads the dataset file with `read_dataset_entries()`, expands recursive entries with `expand_dataset_entries()` (before Docker/snapshot work, also in dry-run), plans the expanded list for MQTT, and executes create/delete behavior in that order. A recursive entry whose expansion failed re-raises its stored `CommandError` when the loop reaches its position, so the existing `except` blocks and `handle_dataset_command_failure()` apply unchanged. Missing-dataset errors are handled by `continue_on_missing_dataset`; other checked per-dataset `zfs list`/`zfs destroy` failures are handled by `continue_on_other_failures`. A `true` policy records the failure and moves to the next dataset, then raises an aggregate final failure after normal remaining processing/log cleanup; a `false` policy stops immediately. Snapshot-create failures that are not explicit missing-dataset errors and global/config/root/input failures remain immediately fatal. Every mail path forwards the configured log prefix, run name, fallback heading, and multiline comment, including aggregate list/destroy failures. Mail failure reports are sent whenever mail is enabled; mail success reports require `[mail].on_success=true`. The same policy applies in dry-run, whose mail subjects/intro are explicitly marked as dry-run. Empty-current-`.err` cleanup remains unchanged.
 
 ## `modules/mqtt_report.py`
 
@@ -114,6 +114,7 @@ This map describes the current application, why each function/class exists, and 
 
 - `zfs snapshot DATASET@SnapBeforeWatchTower-Date-...` — creates the managed recovery point requested by `command="create"`.
 - `zfs list -H -t snapshot -o name DATASET` — obtains current snapshot names for safe, explicit retention calculation. It is intentionally non-recursive and also runs in dry-run.
+- `zfs list -H -o name -r -t filesystem,volume DATASET` — read-only expansion of a `DATASET: -r`/`--recursive` line into the dataset and its descendants. Runs only for recursive lines, before Docker/snapshot work, and also in dry-run.
 - `zfs destroy SNAPSHOT` — destroys only managed snapshots selected by both count-floor and age rules; suppressed in dry-run.
 - `docker images --digests` — records the current local Docker image/digest inventory before snapshots during a real `create` run. A nonzero Docker result or digest-file write failure is logged and nonfatal; failure to launch Docker propagates and is fatal.
 - `mail -s SUBJECT [--attach FILE ...] RECIPIENT` — optional local email notification transport; enabled only by TOML `[mail]` settings.
@@ -188,7 +189,7 @@ This map describes the current application, why each function/class exists, and 
 
 - `configs/config-example.toml` — loadable, fully commented example containing every supported `[application]`, `[mail]`, `[mqtt]`, `[logging]`, and `[report]` setting. It defaults to dry-run with mail and MQTT disabled for a safer first copy.
 - `configs/config.example.md` — supplemental human-readable reference for the current TOML-driven interface. It documents `-c CONFIG`, `-h`/`--help`, `--version`, and every supported TOML setting, but is never parsed by the application.
-- `configs/datasets.example.txt` — minimal two-line example of the dataset-list format consumed by `dataset_file`.
+- `configs/datasets.example.txt` — minimal three-line example of the dataset-list format consumed by `dataset_file`, including one `NAME: -r` recursive line.
 - `requirements-mqtt.txt` — optional Paho MQTT dependency list required when MQTT_JSON_Status or LiveMQTTEnabled is true, including dry-run because failures still publish.
 - `dependencies.txt` — shared pinned PyInstaller/Paho MQTT build dependency list, installed inside the manual or automated Python virtual environment. pip resolves the required transitive dependencies.
 - `requirements-build.txt` — compatibility include for dependencies.txt, keeping existing installation commands usable without duplicate dependency pins.
@@ -372,3 +373,69 @@ KeyboardInterrupt are observed without suppressing or replacing them.
 - The executable's `--help` and `--version` check the built CLI without operating on datasets or sending notifications. `deactivate` leaves the manual environment; optional `rm -rf -- .venv .build-pyinstaller` removes only its environment/work directories from the project directory.
 
 No application function or runtime setting changed. The new dependency filename and README steps reuse the existing build spec/helper and preserve its safety checks.
+
+## Recursive dataset entries (0.0.21)
+
+### `SnapBeforeWatchTower.py`
+
+- `RECURSIVE_DATASET_OPTIONS` — the only option words recognised after a dataset name: `-r` and `--recursive`.
+- `DatasetFileError(ValueError)` — invalid dataset-list entry (a recursive option with no dataset name). Raised while reading the file, so the run fails through the normal fatal-error path (error log, failure mail/MQTT, exit 1) before Docker or ZFS work.
+- `DatasetEntry(NamedTuple)` — one non-blank line: `name`, `recursive`, `line_number`. The line number is used in log messages.
+- `parse_dataset_line(line, line_number, logger=None)` — strips the line and returns `None` for blank lines. Because ZFS names may contain `:` and spaces, only the text after the last `:` is examined, and only when every word there is a supported option. Every other line stays literal, exactly as in earlier releases. An option-like but unsupported suffix is warned about through `logger.warning` (terminal and `.log`) and kept literal.
+- `read_dataset_entries(path, logger=None)` — reads the dataset file as `utf-8-sig`, so a byte-order mark is ignored. `splitlines()` accepts LF and CRLF. Returns the parsed entries in file order.
+- `list_recursive_datasets(logger, error_logger, dataset)` — runs the read-only recursive `zfs list` through `run_cmd()` (checked, so failures are `CommandError` and are logged). It de-duplicates the names and requires that every name is the dataset or below it, and that the dataset itself is present; anything else raises a `CommandError` with an explanatory reason. Returns the parent first, then the descendants in ZFS order.
+- `expand_dataset_entries(logger, error_logger, entries)` — builds the ordered work list. Literal lines are kept verbatim, duplicates included. A recursive line is replaced by its expansion, minus any names that are also literal lines or were already added by an earlier recursive line; skips are logged. Logs the expansion to terminal and `.log`. A failed expansion keeps the parent name at its position and returns the exception in `deferred_failures` (position → exception) for the coordinator to re-raise there.
+- `run()` — re-raises a deferred expansion failure inside the per-dataset `try`, so `RunReporter.end_item()`, the error logs and both continuation policies treat it like any other per-dataset `zfs list` failure. MQTT `planned_datasets` and live totals use the expanded list; `item_id` is the position in that list.
+
+### `tests/test_recursive.py`
+
+- Module constants: `FAKE_ZFS` (source of a stateful fake `zfs` program: lists recursively, lists and creates snapshots, destroys them, records argv/stdin/PATH, and can emit raw non-UTF-8 stderr), `OLD`, `TREE`.
+- `FakeZFS` — creates a temporary folder with spaces holding the fake `zfs`, a fake `docker` (so the host Docker is never reached), and their state.
+  - `FakeZFS.__init__(test, datasets, snapshots, **options)`, `FakeZFS.calls()`, `FakeZFS.argv(verb)`, `FakeZFS.snapshots()`, `FakeZFS.snapshotted()` — set-up and inspection helpers.
+- `close_app_loggers()` — closes the application's file handlers after in-process runs.
+- `DatasetLineParsingTests` — `test_recursive_syntax_variants`, `test_literal_lines_keep_previous_meaning`, `test_unsupported_option_stays_literal_and_is_warned`, `test_missing_name_before_option_is_a_clear_error`, `test_bom_and_crlf_dataset_file` (regression for the BOM bug).
+- `RecursiveRunTests` — the real coordinator with the fake `zfs` child on a short PATH.
+  - `run_job(...)` — writes a dataset file, runs `app.run()` as uid 0 (patched), and returns the error plus the `.log`/`.err` text.
+  - `test_recursive_entry_snapshots_parent_and_every_nested_dataset`, `test_delete_mode_and_dry_run_expand_with_read_only_list`, `test_parent_is_first_even_if_zfs_lists_it_last`, `test_overlaps_with_literal_and_recursive_lines_are_not_snapshotted_twice`, `test_literal_duplicate_lines_keep_previous_behaviour` (guard test; passes on 0.0.20 by design), `test_missing_recursive_parent_follows_continue_on_missing_dataset`, `test_unexpected_listing_is_rejected_and_nothing_outside_the_parent_is_touched`, `test_unexpected_listing_stops_when_continue_on_other_failures_false`, `test_invalid_entry_fails_before_docker_or_zfs`, `test_mqtt_planned_failed_and_skipped_datasets_use_expanded_items`.
+- `NonUTF8ChildOutputTests` — `test_run_cmd_failure_with_invalid_utf8_stderr_is_a_command_error`, `test_snapshot_failure_with_invalid_utf8_stderr_keeps_called_process_error` (regressions for the decoding bug).
+- `EndToEndProcessTests` — the whole application as a child process: PATH limited to the fake bin plus `/usr/bin:/bin`, stdin closed (fd 0 closed in the child), no TTY, `LC_ALL=C`, BOM/CRLF dataset file, and project/config folders with spaces.
+  - `make_project(fake, lines, dry_run=False)`, `run_child(command, fake, cwd)`, `check_run(fake, project, result)` — build a project copy, launch it, and verify exit code, no traceback/logging error, snapshots, expansion text on the terminal and in the `.log`, empty `.err` removed, closed stdin seen by children.
+  - `test_source_run_from_cron_like_environment` — source mode. A small launcher replaces only `os.geteuid` before running the real script.
+  - `test_built_executable_in_user_namespace` — runs `dist/SnapBeforeWatchTower` under `unshare --user --map-root-user` (uid 0 without real privileges). Skipped when the binary or user namespaces are unavailable.
+
+### `tests/sandbox/` (real ZFS, disposable VMs only; never run by the normal suite)
+
+- `setup.sh` — refuses without `SBWT_SANDBOX_CONFIRM=I-UNDERSTAND-THIS-CREATES-A-ZFS-POOL` and root. Creates `/var/tmp/sbwt-sandbox.XXXXXXXX` (or below `SBWT_SANDBOX_BASE`) and one sparse image. Creates pool `sbwtsbx_<random>` with `cachefile=none`, nested filesystems, a sparse volume, and names with a space and a colon. Copies the project into a folder with spaces.
+  - `die` — prints an error and exits 1.
+  - `require_preconditions` — checks the confirmation value, root and the required tools.
+  - `write_state` — appends `KEY=VALUE` to `sandbox.env`.
+  - `create_pool_and_datasets` — runs `truncate`, `zpool create`, records the GUID, runs `zfs create` (including `-s -V`), and writes a random payload.
+  - `copy_project` — copies the source, `modules/*.py` and the dist executable.
+  - `provide_docker` — uses the real Docker CLI when present, else a labelled stub.
+  - `main` — orchestrates; writes the marker and state, and prints `SBWT_SANDBOX_ENV=...` before and after creation.
+- `teardown.sh STATE_FILE` — never sources the state file. Each step runs even if an earlier one fails, and failures are counted.
+  - `warn` — prints a warning and counts it as a problem.
+  - `load_state` — parses `SBWT_SANDBOX_*` keys safely.
+  - `sandbox_dir_is_ours` — checks the directory name pattern and the marker file.
+  - `wait_for_sandbox_processes` — waits up to 15 s for processes whose cwd or command line refers to the sandbox, ignoring itself and its ancestors.
+  - `pool_vdevs_are_ours` — every leaf vdev from `zpool list -v -H -P` must lie in the sandbox `images/` folder.
+  - `destroy_pool` — checks the `sbwtsbx_` prefix, the recorded GUID and vdev ownership, then runs `zpool destroy` with five retries.
+  - `remove_files` — removes the image and the directory, only when the pool is gone, nothing is mounted and the marker is present.
+  - `report_leftovers` — prints `LEFT BEHIND` for a remaining pool or directory.
+  - `main` — requires root and exactly one argument; exits 1 if any problem was counted.
+- `run-sandbox.sh` — the one-command runner.
+  - `main` — runs setup, then `python3 -B -m unittest discover -s tests/sandbox` with `SBWT_SANDBOX=1` and `SBWT_SANDBOX_ENV`, then teardown; non-zero when tests fail or teardown leaves anything.
+  - `cleanup` — the EXIT-trap teardown, so a failed setup or test still cleans up.
+- `test_sandbox_recursive.py` — skipped unless enabled, root, setup finished and the pool is imported.
+  - `load_state()` — reads `sandbox.env` and decides whether the tests can run.
+  - `zfs()` — runs the real `zfs` with replacement decoding.
+  - `snapshots(dataset)` — lists the dataset's own snapshots (`-d 1`).
+  - `SandboxRecursiveTests` — every scenario runs against the source and the dist executable.
+    - `setUp` — reads the sandbox paths and registers cleanup.
+    - `destroy_test_snapshots` — destroys every snapshot in the sandbox pool only, and clears logs; failures raise.
+    - `modes` — yields source and executable launch commands.
+    - `run_app` — writes config and dataset files in a folder with spaces, runs with a sudo-like short PATH, closed stdin and the C locale, and rejects tracebacks or logging errors in output and logs. With `expected_exception`, a run meant to fail may end with exactly one uncaught-error report on stderr naming that exception (PyInstaller's one-line trailer is allowed for the executable); the log files must still have none.
+    - `test_create_snapshots_parent_and_every_nested_dataset_including_volumes` — includes the SHA-256 check of the payload read through `.zfs/snapshot`.
+    - `test_dry_run_lists_real_tree_and_creates_nothing`, `test_delete_retention_reaches_nested_datasets_and_keeps_unmanaged`, `test_overlapping_entries_snapshot_each_dataset_once`, `test_names_with_colon_and_space`, `test_missing_recursive_parent_fails_run_but_continues`.
+    - `test_mqtt_password_never_appears_in_output_or_logs` — completion MQTT is pointed at the closed port `127.0.0.1:9`.
+- `README.md` — what setup creates, what teardown checks, what the tests cover, and their limits.

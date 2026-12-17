@@ -1,34 +1,77 @@
-# Build verification — SnapBeforeWatchTower 0.0.20
+# Release verification — SnapBeforeWatchTower 0.0.22
 
-Date: 2026-12-02. Based on latest SnapBeforeWatchTower-Next commit `117fab5424114ca08f5ec86ba997ec8e907f2916`.
-This changes the build instructions and dependency-file entry point. Application
-source, modules, tests, spec, supported options and version 0.0.20 are unchanged.
-No new release/tag is created.
+Date: 2026-12-17. Starting point: the delivered 0.0.21 tree (33 files).
+Change: real-ZFS verification on the target releases. One sandbox test check was
+corrected, and the documentation about which glibc the executable needs was corrected.
+The application code (`SnapBeforeWatchTower.py`, `modules/`) differs from 0.0.21 only
+in `__version__`. The recursive dataset-file entries and the two input fixes are
+described in the 0.0.21 entry of `VERSIONING.md`.
 
-## Merge verification — 2026-12-04
+## Real ZFS in throwaway virtual machines
 
-Main tip `a2d56275ec6a09d819d5490a4a043ace55f24ed5` and the parent of Next build commit `08bc80bd28c90df2b9aa26b61e8eb03446123e20` have identical Git trees. All eight merge conflicts are resolved by preserving the newer Next build contents. Before adding this verification/changelog record and regenerating checksums, the resolved tree is byte-for-byte identical to the tested Next tip.
+The VMs were made from the official cloud images (checksums verified; the Ubuntu
+checksum file's signature verified), with each distribution's own ZFS packages, and
+deleted afterwards. Each VM had an extra blank 2 GiB virtual disk. The project was
+copied into a folder whose path contains a space.
 
-The 90-test offline suite, source/frozen CLI checks, source/spec compilation, helper syntax and ignore-rule checks are rerun for this merge. The executable SHA-256 remains unchanged. All 27 project paths remain; no build directory or virtual environment is tracked.
+| Check | Ubuntu 24.04.5 LTS | Debian 13 (trixie) |
+| --- | --- | --- |
+| glibc / Python / OpenZFS | 2.39 / 3.12.3 / 2.2.2 | 2.41 / 3.13.5 / 2.3.9 (DKMS) |
+| `dist/SnapBeforeWatchTower --version` | 0.0.22 | 0.0.22 |
+| Normal suite, 109 tests (paho-mqtt 2.1.0 venv) | pass, 4 skipped¹ | pass, 3 skipped² |
+| `tests/sandbox/run-sandbox.sh` as root, 7 tests, source and executable | 7/7 pass, none skipped | 7/7 pass, none skipped |
+| Recursive run on a pool on the blank disk³ | pass (source and executable) | pass (source and executable) |
+| Pools or sandbox folders left afterwards | none | none |
 
-## Checks completed
+1. The 3 optional Home Assistant template tests (PyYAML/Jinja2 absent) and the
+   unprivileged-namespace executable test: Ubuntu 24.04 does not permit unprivileged
+   user namespaces by default. The executable ran as real root in the sandbox instead.
+2. The 3 optional Home Assistant template tests.
+3. A pool was created on the blank virtual disk with filesystems `data`, `data/a`,
+   `data/a/deep`, `data/b` and `other`. The dataset file held `POOL/data: --recursive`
+   and `POOL/other`. Each run used an empty environment with
+   `PATH=<docker stub>:/usr/sbin:/usr/bin:/sbin:/bin`, `LC_ALL=C` and closed stdin, and
+   gave exit 0 with exactly 5 managed snapshots on the 5 expected datasets. The
+   expansion was logged and no traceback appeared. Docker was a stub that prints one
+   digest line; real Docker digest capture was not exercised.
 
-- Created a fresh Python 3 venv and installed dependencies.txt, using the existing pinned PyInstaller 6.22.3 and Paho MQTT 2.1.0 wheels with their transitive dependencies.
-- Executed the documented manual PyInstaller commands with separate temporary work and config/cache directories. Built successfully on Linux x86_64, Python 3.14.4, glibc 2.43. dist/ contains only the executable and README.
-- All **90 existing regression tests passed, with no failures, errors or skips**. Storage, Docker, mail and MQTT are mocked. An audit guard rejects unexpected subprocesses and socket connections; the existing stderr fixture runs a harmless Python child.
-- Six Python source/test files and the PyInstaller spec compile in memory. Bash syntax and helper help/version/invalid-argument checks pass without creating build state. requirements-build.txt successfully resolves the shared dependencies.txt pins.
-- Frozen help/version pass, including from another working directory; invalid arguments and a nonexistent config exit 2. Both source and frozen MQTT workers import and reject empty JSON requests before publishing. The completion workers report KeyError, confirming that Paho import succeeded before request validation.
-- Static binary inspection covered 52 PyInstaller members, the bundled standard-library ZIP and 425 PYZ streams. No known exposed credential or identified private username/email/host marker was found. Third-party attribution and fictional library path examples remain. Static scanning cannot prove absence of arbitrary encoded data.
-- Git ignores `.venv/`, `venv/`, `.venv-build/`, `.build-pyinstaller/`, `build/` and Python caches. The intended executable and dependencies.txt remain trackable. None of those temporary/environment directories is included in the commit.
-- PACKAGE_MANIFEST.md enumerates the 27 delivered Git paths: the original 26 plus dependencies.txt. manifest.sha256 covers the other 26 files. The absent lowercase versioning.md is no longer incorrectly listed in the current manifest; canonical VERSIONING.md retains the full history. Both disclaimer blocks remain unchanged.
+The sandbox also ran once on the Ubuntu 26.04 build host (OpenZFS 2.4.1) with the 0.0.21
+build. 6 of 7 tests passed; the 7th stopped at the over-strict check described below.
 
-Executable SHA-256: `00f62ec0c13d8d946eafd9d5ca1126c14d8725c1cd4f49da4a9258e9c4048ef0`.
+## Sandbox test correction
+
+On real ZFS, `test_missing_recursive_parent_fails_run_but_continues` failed for both
+source and executable, because every run was checked for the word `Traceback`. A failed
+run has always ended with Python's report of the uncaught error on stderr: 0.0.20 does
+the same for a plain missing dataset (reproduced). Exit code 1 is still correct, and the
+logs are clean. `run_app` now accepts this only for a run declared with
+`expected_exception`, and only as exactly one report ending in that exception (plus
+PyInstaller's one-line trailer). Log files must still contain none, and every other run
+still rejects any traceback. The application's failure output was not changed.
+
+## Checks on the build host (Ubuntu 26.04, Python 3.14.4)
+
+- **Normal suite: 109 tests, all passing** with paho-mqtt 2.1.0.
+- **Executable:** rebuilt with `./build-pyinstaller.sh` (spec unchanged; PyInstaller
+  6.22.3, paho-mqtt 2.1.0); `--version` gives 0.0.22 and `dist/` holds exactly two files.
+- **Code map:** every Python function and class, and every shell function, is named in
+  `commented_code_map.md`.
+- **Privacy:** text files, file names, binary strings and all 636 PyInstaller archive
+  members were searched for the build host's user, host, home path and folder names; no
+  matches (the scanner's positive controls matched). Only reserved example addresses
+  (`example.com`) and `127.0.0.1` appear.
+
+Executable SHA-256: `d590f79b3d5f8466847a511db130c5ec4379fbf66b8eed56452b8d2b94f84a2c`.
 
 ## Limits
 
-No real ZFS snapshot/list/destroy, Docker capture, mail delivery, broker connection,
-credential test, TLS exchange, Home Assistant operation or production deployment
-was performed. Other architectures/distributions and older glibc remain untested.
-The executable bundles Python and Paho; ZFS, Docker and mail remain external host
-tools. This forward build-workflow commit does not rewrite existing Git history
-or publish a release. Earlier privacy-audit findings in history remain separate.
+- Ubuntu 26.04 real-ZFS coverage is the one sandbox run with the 0.0.21 build on the
+  build host; no 26.04 VM was used.
+- No real Docker daemon, mail delivery or MQTT broker was used. MQTT was tested only
+  against a closed local port.
+- ShellCheck was not available and was not installed.
+- Python 3.11 was not tested; 3.12 (Ubuntu 24.04), 3.13 (Debian 13) and 3.14 (build
+  host) were.
+- The executable works on glibc 2.39/2.41 because it never imports `termios`, `tty`,
+  `curses` or `readline` (see `dist/README.md`). A future change that does could break it
+  on older releases.

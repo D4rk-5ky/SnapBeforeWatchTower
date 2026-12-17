@@ -25,7 +25,7 @@ You are responsible for reviewing the code, testing it in a safe environment, ma
 
 ---
 
-SnapBeforeWatchTower **0.0.20** creates ZFS snapshots for datasets listed in a text file, records Docker image digests during `create` runs, and removes old matching snapshots and log groups according to an age/count retention policy. Configuration is supplied through one TOML file.
+SnapBeforeWatchTower **0.0.22** creates ZFS snapshots for datasets listed in a text file (optionally including every nested dataset), records Docker image digests during `create` runs, and removes old matching snapshots and log groups according to an age/count retention policy. Configuration is supplied through one TOML file.
 
 The application does **not** start Watchtower, update containers, restore data, stop services, or create application-consistent snapshots.
 
@@ -33,6 +33,7 @@ The application does **not** start Watchtower, update containers, restore data, 
 
 - Linux with Python **3.11 or newer**. Python 3.11 is required because TOML is read with the standard-library `tomllib` module.
 - ZFS tools available in `PATH` and permission to operate on the configured datasets.
+- Scheduled runs: `zfs` is installed in `/usr/sbin`; some package versions also add a `/usr/bin/zfs` link, older ones do not. `sudo` uses a `secure_path` that includes `/usr/sbin`, but a root crontab starts with `PATH=/usr/bin:/bin`. If `PATH=/usr/bin:/bin command -v zfs` prints nothing on your host, put `PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` at the top of that crontab.
 - Root privileges for normal operation, including dry-run.
 - Docker CLI/daemon for image-digest capture during a real `create` run. Docker is not invoked for `delete` or dry-run.
 - Optional mail notifications require a local `mail` program that supports `-s` and `--attach`.
@@ -197,7 +198,7 @@ continue_on_other_failures = true
 
 `command` must be `"create"` or `"delete"`. `create` captures Docker image digests, creates one managed snapshot per dataset, immediately applies snapshot retention to that dataset, and then cleans old log groups. `delete` only applies snapshot retention and log cleanup; it does not create snapshots or invoke Docker.
 
-`dataset_file` points to the UTF-8 dataset-list file. Each non-empty line is treated as one complete ZFS dataset name. Blank lines are ignored. Dataset lines are not deduplicated and there is no comment syntax. A relative path is resolved relative to the TOML file. Missing-dataset and other per-dataset ZFS continuation behavior is controlled by the two settings below; either kind of recorded failure still makes the overall run fail.
+`dataset_file` points to the UTF-8 dataset-list file. Each non-empty line names one ZFS dataset; `NAME: -r` or `NAME: --recursive` also selects every dataset nested below NAME (see [Dataset file](#dataset-file)). Blank lines are ignored, a leading UTF-8 byte-order mark and Windows CRLF line endings are accepted. Literal duplicate lines are not deduplicated and there is no comment syntax. A relative path is resolved relative to the TOML file. Missing-dataset and other per-dataset ZFS continuation behavior is controlled by the two settings below; either kind of recorded failure still makes the overall run fail.
 
 `older_than` controls the age cutoff for managed snapshots and log groups. It must be a nonnegative integer followed by `d`, `w`, or `m`: for example `7d`, `2w`, or `1m`. Months are treated as 30 days. Deletion uses a strict older-than comparison. The duration and its cutoff must fit Python’s date range (no earlier than year 1); an out-of-range age is rejected during configuration validation before operations.
 
@@ -283,9 +284,33 @@ Example:
 ```text
 tank/docker
 tank/appdata
+tank/vm: -r
 ```
 
 The release includes `configs/datasets.example.txt` as the dataset-list format example. Copy it to the filename configured by `dataset_file` (the default example uses `datasets`) and replace the example dataset names before use. Dataset names are passed literally to ZFS after surrounding whitespace is stripped.
+
+### Recursive entries
+
+A line of the form `NAME: -r` or `NAME: --recursive` covers NAME **and every filesystem and volume nested below it**. Spaces around the colon are optional (`tank/vm:-r`, `tank/vm : --recursive`), and both options may be repeated. Before any Docker or snapshot work, the application expands the line with the read-only command
+
+```text
+zfs list -H -o name -r -t filesystem,volume NAME
+```
+
+The parent comes first, followed by its descendants in the order ZFS lists them. Each resulting dataset is then handled exactly like a literal line: its own timestamped snapshot (`create`), its own non-recursive managed retention, its own log lines, and its own MQTT `planned_datasets`/`failed_datasets`/`skipped_datasets` entry with an `item_id` that is its position in the expanded list. The expansion also runs in dry-run, so the preview shows the real current tree. It is written to the terminal and the `.log` file:
+
+```text
+Expanding recursive dataset entry (line 3): tank/vm
+Recursive entry tank/vm expanded to 3 dataset(s): tank/vm, tank/vm/disk0, tank/vm/disk1
+```
+
+Rules:
+
+- A dataset is never processed twice because of recursion. When an expanded dataset is also a literal line anywhere in the file, or was already added by an earlier recursive line, it is skipped at the recursive position, and the skip is logged. Literal duplicate lines keep their earlier behaviour: each line is processed.
+- Datasets created between the expansion and the snapshot step are not included until the next run. Each dataset gets its own snapshot and timestamp, so a recursive entry is **not** one atomic `zfs snapshot -r`.
+- If NAME does not exist, or the listing fails, the entry is recorded as one failed dataset at its position. `continue_on_missing_dataset` or `continue_on_other_failures` then decides, as for any other dataset, whether processing continues. Either way the final run result is failure.
+- As a safety check, if `zfs list` returns a name that is not NAME or below it, that entry is rejected as a failed `zfs list` and nothing from it is touched.
+- ZFS names may contain `:`, so only the text after the **last** colon is examined, and only when every word there is `-r` or `--recursive`. Any other line keeps its literal meaning, as before. A suffix that looks like an option but is not supported (for example `tank/vm: -R`) is used literally, and a warning on the terminal and in the log names the supported options. A recursive line without a name (`: -r`) stops the run with a dataset-file error before any work.
 
 ## Snapshot naming and retention
 
@@ -297,7 +322,7 @@ DATASET@SnapBeforeWatchTower-Date-YYYY-MM-DD_HH_MM_SS
 
 Only snapshots matching the SnapBeforeWatchTower naming pattern participate in managed retention. Snapshots are sorted by the timestamp embedded in the name. The newest `retain_count` are protected, then older unprotected snapshots are destroyed only when their embedded timestamp is older than the configured cutoff.
 
-Snapshot listing is non-recursive for each configured dataset. A malformed managed timestamp is skipped rather than destroyed. If ZFS explicitly says a configured dataset does not exist, `continue_on_missing_dataset` decides whether the script records the failure and advances to the next dataset (`true`) or stops immediately (`false`). Any other checked `zfs list` or `zfs destroy` failure is controlled separately by `continue_on_other_failures`; when true, that dataset is recorded as failed and processing advances to the next configured dataset, while false stops immediately. Recorded continuable failures still make the final run fail after remaining dataset processing and normal log cleanup. Snapshot-create failures that are not the explicit missing-dataset case remain immediately fatal regardless of `continue_on_other_failures`.
+Snapshot listing is non-recursive for each configured or recursively expanded dataset. A malformed managed timestamp is skipped rather than destroyed. If ZFS explicitly says a configured dataset does not exist, `continue_on_missing_dataset` decides whether the script records the failure and advances to the next dataset (`true`) or stops immediately (`false`). Any other checked `zfs list` or `zfs destroy` failure is controlled separately by `continue_on_other_failures`; when true, that dataset is recorded as failed and processing advances to the next configured dataset, while false stops immediately. Recorded continuable failures still make the final run fail after remaining dataset processing and normal log cleanup. Snapshot-create failures that are not the explicit missing-dataset case remain immediately fatal regardless of `continue_on_other_failures`.
 
 Each dataset is processed separately and a new timestamp is generated for each snapshot. A later failure does not roll back earlier successful snapshots or deletions.
 
@@ -332,6 +357,7 @@ For real operations, SnapBeforeWatchTower can invoke:
 ```text
 zfs snapshot DATASET@SNAPSHOT
 zfs list -H -t snapshot -o name DATASET
+zfs list -H -o name -r -t filesystem,volume DATASET   (recursive entries only; also in dry-run)
 zfs destroy SNAPSHOT
 
 docker images --digests
@@ -377,7 +403,7 @@ Run the included offline regression tests from the project directory with Python
 python3 -B -m unittest discover -s tests -v
 ```
 
-`-B` prevents bytecode cache creation, `discover -s tests` finds the shipped tests, and `-v` shows each result. Storage and notification delivery are isolated in these tests. One harmless Python child verifies real stderr capture. Optional PyYAML/Jinja tests render the HA examples offline and skip if those test tools are unavailable. Read `VERIFICATION.md` for release checks and live-testing limits. `manifest.sha256` lists release file hashes, excluding itself; on Linux verify them from this directory with:
+`-B` prevents bytecode cache creation, `discover -s tests` finds the shipped tests, and `-v` shows each result. Storage and notification delivery are isolated in these tests. One harmless Python child verifies real stderr capture. `tests/test_recursive.py` runs a fake `zfs` and `docker` (real child processes, never the host tools) first on a short PATH, inside folders whose paths contain spaces, with stdin closed and the C locale. Where unprivileged user namespaces are allowed, it also runs the built `dist/` executable as uid 0 inside one; otherwise that test is skipped. Real-ZFS end-to-end tests for disposable VMs live in `tests/sandbox/` (see `tests/sandbox/README.md`); the command above never runs them. Optional PyYAML/Jinja tests render the HA examples offline and skip if those test tools are unavailable. Read `VERIFICATION.md` for release checks and live-testing limits. `manifest.sha256` lists release file hashes, excluding itself; on Linux verify them from this directory with:
 
 ```bash
 sha256sum -c manifest.sha256

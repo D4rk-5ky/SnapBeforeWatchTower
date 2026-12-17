@@ -8,14 +8,14 @@ import subprocess
 import argparse
 import glob
 import sys
-from typing import List, Tuple, Optional
+from typing import List, NamedTuple, Tuple, Optional
 import tempfile
 import tomllib
 from pathlib import Path
 from modules.mqtt_report import RunReporter, validate_config as validate_mqtt_config, worker as mqtt_worker
 from modules.mqtt_reporting import capture_command, run_worker_if_requested
 
-__version__ = "0.0.20"
+__version__ = "0.0.22"
 
 class CustomLogger(logging.Logger):
     def __init__(self, name, log_filename):
@@ -261,7 +261,10 @@ def run_cmd(cmd, logger=None, error_logger=None, check=True, dry_run=False):
         capture_command(cmd, planned=True)
         return subprocess.CompletedProcess(cmd, 0, "", "")
     
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    # errors="replace": a child (or a translated ZFS message) may emit bytes that
+    # are invalid in the current locale. Strict decoding raised UnicodeDecodeError
+    # and bypassed CommandError and the per-dataset continuation policies.
+    proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace")
     capture_command(cmd, proc.stderr, proc.returncode)
 
     if proc.returncode != 0:
@@ -273,6 +276,140 @@ def run_cmd(cmd, logger=None, error_logger=None, check=True, dry_run=False):
             raise CommandError(cmd, proc.returncode, proc.stdout, proc.stderr)
 
     return proc
+
+
+RECURSIVE_DATASET_OPTIONS = frozenset({"-r", "--recursive"})
+
+
+class DatasetFileError(ValueError):
+    """Invalid dataset-list entry; raised before any Docker, snapshot or retention work."""
+
+
+class DatasetEntry(NamedTuple):
+    """One non-blank dataset-file line: the dataset name, its recursive flag and line number."""
+
+    name: str
+    recursive: bool
+    line_number: int
+
+
+def parse_dataset_line(line, line_number, logger=None):
+    """Parse one dataset-file line; return None for a blank line.
+
+    ``NAME`` is a literal dataset (unchanged behaviour). ``NAME: -r`` or
+    ``NAME: --recursive`` selects NAME and all nested filesystems/volumes.
+    ZFS names may contain ':' so only the text after the LAST ':' is examined,
+    and only when every token there is a supported option. Anything else stays
+    a literal dataset name exactly as in earlier releases; an option-like but
+    unsupported suffix is warned about so a typo is visible in log and terminal.
+    """
+    text = line.strip()
+    if not text:
+        return None
+    if ":" in text:
+        name, _, suffix = text.rpartition(":")
+        tokens = suffix.split()
+        if tokens and all(token in RECURSIVE_DATASET_OPTIONS for token in tokens):
+            name = name.strip()
+            if not name:
+                raise DatasetFileError(
+                    f"dataset file line {line_number}: missing dataset name before '{suffix.strip()}'"
+                )
+            return DatasetEntry(name, True, line_number)
+        if tokens and tokens[0].startswith("-") and logger is not None:
+            logger.warning(
+                "Dataset file line %d: '%s' is not a supported option (supported: -r, --recursive); "
+                "the whole line is used as a literal dataset name: %s",
+                line_number, suffix.strip(), text,
+            )
+    return DatasetEntry(text, False, line_number)
+
+
+def read_dataset_entries(path, logger=None):
+    """Read the UTF-8 dataset file (a leading byte-order mark is ignored; CRLF is accepted)."""
+    with open(path, "r", encoding="utf-8-sig") as handle:
+        lines = handle.read().splitlines()
+    entries = []
+    for line_number, line in enumerate(lines, start=1):
+        entry = parse_dataset_line(line, line_number, logger)
+        if entry is not None:
+            entries.append(entry)
+    return entries
+
+
+def list_recursive_datasets(logger, error_logger, dataset):
+    """Return DATASET and every nested filesystem/volume, parent first.
+
+    Read-only ``zfs list``; it also runs in dry-run so the preview uses the real
+    tree. Every returned name must be DATASET or below it, otherwise the output
+    is rejected as a checked ``zfs list`` failure instead of being acted upon.
+    """
+    cmd = ["zfs", "list", "-H", "-o", "name", "-r", "-t", "filesystem,volume", dataset]
+    proc = run_cmd(cmd, logger, error_logger, check=True)
+    names = []
+    for line in proc.stdout.splitlines():
+        name = line.rstrip("\r")
+        if name.strip() and name not in names:
+            names.append(name)
+    unexpected = [name for name in names if name != dataset and not name.startswith(dataset + "/")]
+    if dataset not in names or unexpected:
+        reason = (
+            f"unexpected dataset name(s) in recursive zfs list output for {dataset}: {', '.join(unexpected)}"
+            if unexpected else f"recursive zfs list output did not include {dataset}"
+        )
+        error_logger.error(reason)
+        raise CommandError(cmd, proc.returncode, proc.stdout, reason)
+    names.remove(dataset)
+    return [dataset] + names
+
+
+def expand_dataset_entries(logger, error_logger, entries):
+    """Turn file entries into the ordered per-dataset work list.
+
+    Literal lines are kept exactly as before (duplicates included). A recursive
+    line is replaced, at its position, by the parent and its descendants. An
+    expanded dataset is skipped when a literal line already names it or an
+    earlier recursive line already added it, so no dataset is snapshotted twice
+    because of overlapping recursive entries. A failed expansion keeps the
+    parent at its position and returns the error in ``deferred_failures`` so the
+    coordinator applies the normal continuation policies when it reaches it.
+    """
+    literal_names = {entry.name for entry in entries if not entry.recursive}
+    datasets, deferred_failures, expanded = [], {}, set()
+    for entry in entries:
+        if not entry.recursive:
+            datasets.append(entry.name)
+            continue
+        logger.info(f"Expanding recursive dataset entry (line {entry.line_number}): {entry.name}")
+        try:
+            found = list_recursive_datasets(logger, error_logger, entry.name)
+        except CommandError as exc:
+            error_logger.error(
+                f"Could not expand recursive dataset entry {entry.name} (line {entry.line_number}); "
+                "it will be recorded as a failed dataset when processing reaches it."
+            )
+            deferred_failures[len(datasets)] = exc
+            datasets.append(entry.name)
+            continue
+        added, skipped = [], []
+        for name in found:
+            if name in literal_names or name in expanded:
+                skipped.append(name)
+            else:
+                expanded.add(name)
+                added.append(name)
+        datasets.extend(added)
+        logger.info(
+            f"Recursive entry {entry.name} expanded to {len(added)} dataset(s): "
+            + (", ".join(added) if added else "(none)")
+        )
+        if skipped:
+            logger.info(
+                f"Recursive entry {entry.name}: skipped {len(skipped)} dataset(s) already listed elsewhere "
+                f"in the dataset file: {', '.join(skipped)}"
+            )
+    return datasets, deferred_failures
+
 
 def get_newest_files(log_dir, prefix):
     files = glob.glob(os.path.join(log_dir, f"{glob.escape(prefix)}-Date-*"))
@@ -429,7 +566,7 @@ def create_snapshot(logger, error_logger, dataset, dry_run=False):
         return
 
     try:
-        proc = subprocess.run(["zfs", "snapshot", full_snapshot_name], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, check=True)
+        proc = subprocess.run(["zfs", "snapshot", full_snapshot_name], stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, errors="replace", check=True)
         capture_command(proc.args, proc.stderr, proc.returncode)
     except subprocess.CalledProcessError as e:
         capture_command(e.cmd, e.stderr, e.returncode)
@@ -641,6 +778,7 @@ def save_docker_image_digests(
         ["docker", "images", "--digests"],
         capture_output=True,
         text=True,
+        errors="replace",
     )
 
     capture_command(["docker", "images", "--digests"], proc.stderr, proc.returncode)
@@ -852,7 +990,9 @@ def main():
             '  [application] command="create" snapshots each dataset, then applies retention;\n'
             '                command="delete" only applies snapshot and log retention.\n'
             '  dataset_file, older_than, retain_count, dry_run, and continuation policies\n'
-            '  are application settings. [mail] and [mqtt] configure notifications.\n'
+            '  are application settings. A dataset_file line "NAME: -r" or\n'
+            '  "NAME: --recursive" also covers every dataset nested below NAME.\n'
+            '  [mail] and [mqtt] configure notifications.\n'
             '  [logging].prefix names log files. [report].name sets the run name in MQTT\n'
             '  and the email body; comment follows the name. Neither changes mail subjects.\n'
             '  [report].title supplies the fallback friendly report name and email heading;\n'
@@ -946,8 +1086,10 @@ def run(args, reporter):
     try:
         reporter.update(phase='read_dataset_list')
         # Read the dataset file inside the try block, so bad paths also trigger error mail.
-        with open(args.file, "r", encoding="utf-8") as file:
-            datasets = [ln.strip() for ln in file.read().splitlines() if ln.strip()]
+        entries = read_dataset_entries(args.file, logger)
+        if any(entry.recursive for entry in entries):
+            reporter.update(phase='expand_recursive_datasets')
+        datasets, deferred_failures = expand_dataset_entries(logger, error_logger, entries)
 
         reporter.plan(datasets)
         if args.command == 'create':
@@ -963,6 +1105,8 @@ def run(args, reporter):
                 print_separator(logger)
 
                 try:
+                    if index in deferred_failures:
+                        raise deferred_failures[index]
                     create_snapshot(logger, error_logger, dataset, dry_run=dry_run)
 
                     # 🔹 NEW: spacing between create and stats
@@ -1006,6 +1150,8 @@ def run(args, reporter):
             for index, dataset in enumerate(datasets):
                 reporter.begin_item(index, dataset)
                 try:
+                    if index in deferred_failures:
+                        raise deferred_failures[index]
                     delete_old_snapshots(logger, error_logger, dataset, args.older_than, args.retain_count, dry_run=dry_run)
                     reporter.end_item(index, dataset)
                 except CommandError as exc:

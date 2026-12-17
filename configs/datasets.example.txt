@@ -1,2 +1,3 @@
 tank/docker
 tank/appdata
+tank/vm: -r

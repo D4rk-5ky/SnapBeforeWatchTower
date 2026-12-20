@@ -44,3 +44,12 @@ normal test discovery does not enter it.
 `manifest.sha256` contains SHA-256 checksums for the other 32 files, excluding only itself.
 File modes are preserved: `build-pyinstaller.sh`, the three sandbox scripts and the
 executable are executable.
+
+## Rebuild maintenance — 2026-12-20
+
+All 33 paths and file modes are retained. The application version remains 0.0.22;
+source, configuration examples, tests, build script and spec are unchanged. Rebuilt
+`dist/SnapBeforeWatchTower` and updated its README, `VERIFICATION.md`, `VERSIONING.md`,
+this package note and `manifest.sha256`. Temporary build environments and test logs
+are excluded. The verification document separates the current executable's checks
+from the previous binary's real-ZFS VM results.

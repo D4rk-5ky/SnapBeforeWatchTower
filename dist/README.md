@@ -1,58 +1,62 @@
 # PyInstaller output
 
-The standalone Linux executable produced by `build-pyinstaller.sh` is:
-
-```text
-dist/SnapBeforeWatchTower
-```
-
-`dist/` is intentionally limited to these two files after a successful build:
+The standalone Linux executable produced by `build-pyinstaller.sh` is
+`dist/SnapBeforeWatchTower`. After a successful build, `dist/` contains exactly:
 
 ```text
 dist/SnapBeforeWatchTower
 dist/README.md
 ```
 
-The executable bundles Python and Paho MQTT. ZFS, Docker, and the local `mail` command remain external host requirements. Runtime logs are kept outside `dist/` when the executable is run from the project build directory. All generated PyInstaller build state is kept separately under the gitignored project directory `.build-pyinstaller/`, so no build work/cache/virtual-environment files belong in `dist/`.
+The executable bundles Python and Paho MQTT. ZFS, Docker, and the local `mail` command
+remain external host requirements. Runtime logs are kept outside `dist/` when run
+from the project build directory. Generated build state is isolated under the
+ignored `.build-pyinstaller/` directory.
 
-The included executable reports **0.0.22** and was built on Linux x86_64
-with Python 3.14.4, glibc 2.43, PyInstaller 6.22.3, and Paho MQTT 2.1.0.
-It was rebuilt on **2026-12-17** with `./build-pyinstaller.sh` and `dependencies.txt`.
-Its SHA-256 is:
+## Current executable — rebuilt 2026-12-20
+
+The included executable reports **0.0.22**. It was rebuilt from Next commit `4b90c4c`
+with the unchanged `./build-pyinstaller.sh`, spec and `dependencies.txt`, on Ubuntu
+26.04.1 LTS / Linux x86_64 with Python 3.14.4, glibc 2.43, PyInstaller 6.22.3 and Paho
+MQTT 2.1.0. Application source is unchanged, including `NAME: -r` and
+`NAME: --recursive` dataset-file entries.
+
+SHA-256:
 
 ```text
-d590f79b3d5f8466847a511db130c5ec4379fbf66b8eed56452b8d2b94f84a2c
+67bb744a3daa77b8f73d184573418d92064c37e83165b689a6194744ee8e6017
 ```
 
-It passed the informational CLI checks on the build host. It also passed an end-to-end recursive-dataset run as uid 0 in an unprivileged user namespace, against a fake `zfs` on a short PATH with stdin closed (`tests/test_recursive.py`). It was then run in throwaway virtual machines against real ZFS (see "Tested targets" below).
+The normal suite passed all 109 tests with no skips, including the rebuilt executable
+in an unprivileged user namespace. Five additional executable checks passed for both
+recursive flags, dry-run without mutations, recursive retention and missing-parent
+continuation. All storage commands in these checks used temporary fake ZFS/Docker
+fixtures, with short PATH, closed stdin, C locale and paths containing spaces.
+Informational CLI checks and the packaged-content privacy scan also passed.
+See `VERIFICATION.md` for exact coverage and dependency versions.
 
-### Tested targets
+## Previous target verification — December 17 binary only
 
-This exact executable was run in throwaway QEMU/KVM virtual machines made from the
-official cloud images, with the distributions' own ZFS packages and a real ZFS pool:
+The earlier 0.0.22 executable, SHA-256
+`d590f79b3d5f8466847a511db130c5ec4379fbf66b8eed56452b8d2b94f84a2c`,
+passed real-ZFS sandbox and recursive dataset runs in throwaway virtual machines on
+Ubuntu 24.04.5 LTS (glibc 2.39 / OpenZFS 2.2.2) and Debian 13 (glibc 2.41 / OpenZFS
+2.3.9). **Those VM checks have not been repeated for the current rebuilt binary.**
 
-| Target | glibc | OpenZFS | Result |
-| --- | --- | --- | --- |
-| Ubuntu 24.04.5 LTS | 2.39 | 2.2.2 | `--version`, real-ZFS sandbox (`tests/sandbox/`), and a recursive run on a pool built on a blank virtual disk: all passed |
-| Debian 13 (trixie) | 2.41 | 2.3.9 (DKMS) | Same checks, all passed; also the unprivileged-namespace end-to-end test |
+The previous binary's compatibility investigation found that its bootloader needed
+only glibc 2.14, while bundled `termios` and `libtinfo` could need up to 2.42. The app
+and Paho did not import the modules that load those libraries. This is historical
+evidence, not a guarantee for this rebuild or future dependency changes. Build on
+the oldest target release and rerun `tests/sandbox/` in a disposable VM before
+relying on a new binary on that release.
 
-It runs there although it was built on glibc 2.43. The bootloader needs only glibc
-2.14. The only bundled libraries that need a newer glibc than 2.39 are `termios` and
-`libtinfo` (up to 2.42). They are loaded only when `termios`, `tty`, `curses` or
-`readline` is imported, and neither this program nor Paho MQTT imports them. A future
-change that imports them (for example `getpass`) could break the executable on older
-releases. Re-run `tests/sandbox/` on the oldest target after such a change, or build with
-`./build-pyinstaller.sh` on the oldest release you deploy to.
+The earlier Ubuntu 26.04 real-ZFS run used 0.0.21: six of seven checks passed, and the
+seventh stopped at the test's over-strict traceback check, corrected in 0.0.22.
+No real-ZFS sandbox was run on the host for the December 20 rebuild.
 
-Ubuntu 26.04 (glibc 2.43, OpenZFS 2.4.1) is the build host. The real-ZFS sandbox ran
-there once with the 0.0.21 build, whose application code differs only in its version
-number: 6 of 7 tests passed, and the 7th stopped at an over-strict check in the test
-itself (fixed in 0.0.22). The 0.0.22 executable was checked there with the fake-`zfs` tests only. Other
-distributions and architectures were not tested.
+Use `./build-pyinstaller.sh --help` to inspect build requirements and cleanup policy,
+and `./build-pyinstaller.sh --version` to read the source version. Both exit before
+build work. Run the script without arguments to rebuild on your target system.
 
-Use `./build-pyinstaller.sh --help` to inspect the build requirements/cleanup policy and
-`./build-pyinstaller.sh --version` to read the source version. Both exit before build work.
-Run `./build-pyinstaller.sh` without arguments to rebuild on your target system.
-
-The current executable includes the integrated completion/live MQTT module. Both
-private workers read configuration on stdin; no broker credentials appear on argv.
+The executable includes completion and live MQTT modules. Both private workers read
+configuration from stdin; broker credentials do not appear on argv.

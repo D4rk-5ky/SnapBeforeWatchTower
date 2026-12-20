@@ -4,6 +4,21 @@
 
 Each new created release advances by one patch step. The patch component ranges from 0 through 99: `0.0.98 -> 0.0.99 -> 0.1.0 -> 0.1.1`. Never emit `0.0.100`. Do not invent releases for intermediate edits while preparing a single release. Update this file with every release and record every code change, documentation change, and added file. Keep README.md focused on current usage and keep configuration examples and commented_code_map.md synchronized.
 
+## Executable rebuild — 2026-12-20
+
+- Rebuild 0.0.22 from Next commit `4b90c4c` using the unchanged build script, spec and
+  dependency pins in a clean temporary project copy. Application source, recursive
+  dataset behavior, tests and configuration examples are unchanged; no version bump.
+- All 109 normal tests passed, with no skips, including the rebuilt executable and
+  Home Assistant template tests. Five additional executable checks passed for both
+  recursive flags, dry-run, retention and missing-parent continuation using fake ZFS
+  and Docker in an unprivileged user namespace.
+- Update `dist/SnapBeforeWatchTower`, `dist/README.md`, `VERIFICATION.md`,
+  `PACKAGE_MANIFEST.md`, this build record and `manifest.sha256`. Preserve all 33 paths.
+- Keep the December 17 real-ZFS and older-distribution results explicitly historical;
+  those environments were not rerun for this binary. Refresh the executable checksum
+  and record the current build environment and privacy checks.
+
 ## 0.0.22 — 2026-12-17
 
 ### Real-ZFS verification on the target releases

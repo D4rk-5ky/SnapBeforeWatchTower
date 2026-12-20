@@ -1,5 +1,40 @@
 # Release verification — SnapBeforeWatchTower 0.0.22
 
+## Current executable rebuild — 2026-12-20
+
+Rebuilt from Next commit `4b90c4c924369752d6e1d983d6f0aa2dbbaffd8e` in a clean temporary
+project copy using the unchanged `./build-pyinstaller.sh` and `dependencies.txt`.
+Application source, configuration examples, tests, build script and spec are unchanged;
+this is a rebuild of 0.0.22, not a new numbered application release. Both dataset-file
+forms (`NAME: -r` and `NAME: --recursive`) are preserved.
+
+- Build host: Ubuntu 26.04.1 LTS, Linux x86_64, Python 3.14.4, glibc 2.43.
+- Build dependencies: PyInstaller 6.22.3, Paho MQTT 2.1.0; resolved dependencies:
+  pyinstaller-hooks-contrib 2026.11, packaging 26.4, setuptools 84.2.1, altgraph 0.17.5.
+- Normal suite: `python3 -B -m unittest discover -s tests -v`, **109 tests passed,
+  none skipped**, including the rebuilt executable in an unprivileged user namespace
+  and the offline Home Assistant templates (PyYAML 6.0.3 / Jinja2 3.1.6).
+- Five additional executable checks passed: `: -r` creation, `: --recursive` creation
+  with BOM/CRLF input, recursive dry-run without mutations, recursive delete/retention
+  preserving the unselected dataset, and missing-parent failure with continuation to
+  the following dataset. These used the existing fake-ZFS fixture, fake Docker,
+  temporary paths containing spaces, closed stdin, C locale, and a short PATH in an
+  unprivileged user namespace. No host datasets were modified.
+- The build script's `--help`/`--version` checks passed; the executable reports 0.0.22.
+  `dist/` contains exactly the executable and README, with build state kept separately.
+- Shell syntax checks passed for the build script and all three sandbox scripts.
+- Privacy scan passed for the executable and decompressed PyInstaller/PYZ/ZIP members:
+  no build-host username, hostname, home path, or original project-folder label was
+  found; positive controls matched. Both application MQTT modules and Paho are bundled.
+
+Current executable SHA-256: `67bb744a3daa77b8f73d184573418d92064c37e83165b689a6194744ee8e6017`.
+
+Limits: this rebuild was not rerun against real ZFS, a real Docker daemon, mail, an MQTT
+broker, or the Ubuntu 24.04/Debian 13 virtual machines. The following results belong to
+the previous December 17 binary and are retained as historical evidence only.
+
+## Previous build verification — 2026-12-17
+
 Date: 2026-12-17. Starting point: the delivered 0.0.21 tree (33 files).
 Change: real-ZFS verification on the target releases. One sandbox test check was
 corrected, and the documentation about which glibc the executable needs was corrected.

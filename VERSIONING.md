@@ -1,8 +1,63 @@
 # Versioning and complete change log
 
-`SnapBeforeWatchTower.py::__version__` is the application version embedded in release metadata and MQTT reports. The current release is 0.0.20. Normal operation remains TOML-driven with `-c CONFIG`; the public CLI also exposes informational `-h`/`--help` and `--version` flags.
+`SnapBeforeWatchTower.py::__version__` is the application version embedded in release metadata and MQTT reports. The current release is 0.0.23. Normal operation remains TOML-driven with `-c CONFIG`; the public CLI also exposes informational `-h`/`--help` and `--version` flags.
 
 Each new created release advances by one patch step. The patch component ranges from 0 through 99: `0.0.98 -> 0.0.99 -> 0.1.0 -> 0.1.1`. Never emit `0.0.100`. Do not invent releases for intermediate edits while preparing a single release. Update this file with every release and record every code change, documentation change, and added file. Keep README.md focused on current usage and keep configuration examples and commented_code_map.md synchronized.
+
+## 0.0.23 — 2026-12-20
+
+### Same-second runs, privacy clean-up, rebuilt executable
+
+- Increment 0.0.22 to 0.0.23, exactly one patch step. Recursive dataset entries (`NAME: -r`, `NAME: --recursive`), commands, exit codes, retention rules, continuation policies, configuration keys, snapshot names, log file names, notification behaviour and MQTT topics/contract are unchanged.
+- Fixed: two runs with the same log prefix that started within the same second (for example two cron entries for different configurations at the same minute, both using the default prefix) wrote into one shared `.log`/`.err`/`.digest` group. The success mail of one job then contained the other job's log and errors, and a job that finished first could delete the shared `.err` while the other was still writing to it, losing those errors from disk and from the failure mail. Each run now claims its timestamp by creating its `.log` exclusively (`reserve_log_date()`); if the second is taken it waits for the next one. Mail attaches the current run's own `.log`/`.err` and falls back to the newest file only when the current one is unavailable, as documented before.
+- Checked and not changed: non-ASCII dataset names under a non-UTF-8 locale cannot occur, because OpenZFS accepts only ASCII letters, digits, `-`, `_`, `.`, `:` and space in names (`module/zcommon/zfs_namecheck.c`, `valid_char()`, OpenZFS 2.2.2). Non-UTF-8 bytes in ZFS error output were already handled in 0.0.21.
+- Privacy: removed a host name and a host-specific file name from `.gitignore`, `README.md`, `commented_code_map.md` and the 0.0.19 entry of this file. `.gitignore` now uses generic patterns (`datasets*`, `*-[Ss]naplist`, `*-[Cc]leanup`) that still ignore those private files, and also ignores `.env*`, run logs, lock/PID files, release archives and editor backups. Git history still contains the earlier names; see the release notes.
+- Tests: added `tests/test_concurrency.py` (6 tests). The end-to-end test starts two real child-process jobs in the same second with fake `zfs`, `docker` and `mail` on a short PATH and fails on 0.0.22 (one shared log group). The fake `zfs` in `tests/test_recursive.py` gained an optional per-dataset delay. `test_nonroot_refuses_before_dataset_or_external_commands` also mocks the new timestamp claim, like the log set-up it already mocked. Updated the exact `--version` assertion.
+- Documentation: `README.md` (version, log naming for same-second runs, mail attachment selection, private-file wording), `commented_code_map.md`, `configs/config-example.toml` and `configs/config.example.md` (version headers), `dist/README.md`, `VERIFICATION.md`, `PACKAGE_MANIFEST.md`, `manifest.sha256`.
+- Rebuilt `dist/SnapBeforeWatchTower` with the unchanged build script, spec and pinned PyInstaller 6.22.3 / Paho MQTT 2.1.0; it reports 0.0.23.
+- Verified on real ZFS (documentation-only follow-up, same release and binary): the delivered ZIP passed the normal suite, the 7 sandbox tests and recursive create, retention and same-second runs on a pool on a blank virtual disk, for source and executable, in a throwaway Ubuntu 24.04.5 LTS VM (OpenZFS 2.2.2). Updated `VERIFICATION.md`, `dist/README.md`, `tests/sandbox/README.md`, `PACKAGE_MANIFEST.md` and `manifest.sha256`.
+
+## Executable rebuild — 2026-12-20
+
+- Rebuild 0.0.22 from Next commit `4b90c4c` using the unchanged build script, spec and
+  dependency pins in a clean temporary project copy. Application source, recursive
+  dataset behavior, tests and configuration examples are unchanged; no version bump.
+- All 109 normal tests passed, with no skips, including the rebuilt executable and
+  Home Assistant template tests. Five additional executable checks passed for both
+  recursive flags, dry-run, retention and missing-parent continuation using fake ZFS
+  and Docker in an unprivileged user namespace.
+- Update `dist/SnapBeforeWatchTower`, `dist/README.md`, `VERIFICATION.md`,
+  `PACKAGE_MANIFEST.md`, this build record and `manifest.sha256`. Preserve all 33 paths.
+- Keep the December 17 real-ZFS and older-distribution results explicitly historical;
+  those environments were not rerun for this binary. Refresh the executable checksum
+  and record the current build environment and privacy checks.
+
+## 0.0.22 — 2026-12-17
+
+### Real-ZFS verification on the target releases
+
+- Increment 0.0.21 to 0.0.22, exactly one patch step, because 0.0.21 had already been delivered. Application behaviour is unchanged: `SnapBeforeWatchTower.py` and `modules/` differ from 0.0.21 only in `__version__`. All earlier entries, commands, exit codes, retention rules, continuation policies, notification behaviour and MQTT topics/contract are preserved.
+- Verified: the real-ZFS sandbox (`tests/sandbox/`), the normal suite and a recursive run on a pool built on a blank virtual disk were run in throwaway QEMU/KVM virtual machines on Ubuntu 24.04 (OpenZFS 2.2.2, glibc 2.39) and Debian 13 (OpenZFS 2.3.9, glibc 2.41). Source and executable passed everywhere; no pool or sandbox folder was left behind.
+- Fixed (test only): `tests/sandbox/test_sandbox_recursive.py` rejected every traceback, including the uncaught-error report with which the application has always ended a failed run, so the missing-recursive-parent test could not pass on real ZFS. `run_app` now accepts, only for a run declared with `expected_exception`, exactly one such report on stderr ending in that exception (plus PyInstaller's one-line trailer for the executable). Log files must still contain none, and every other run still rejects any traceback.
+- Corrected documentation: `dist/README.md` and `VERIFICATION.md` said the executable likely needs glibc 2.42 and had not been run on Ubuntu 24.04 or Debian 13. It runs there: the only bundled libraries needing more than glibc 2.39 (`termios`, `libtinfo`) are loaded only on import of `termios`/`tty`/`curses`/`readline`, which neither this program nor Paho MQTT does. The new "Tested targets" section records this and the condition under which it could change.
+- Documentation: `tests/sandbox/README.md` (expected-failure rule; a container is not a safe place for the sandbox because it shares the host kernel's ZFS; Debian needs `zfs-dkms` from `contrib`), `commented_code_map.md` (`run_app`), version references in `README.md`, `configs/config-example.toml`, `configs/config.example.md`, `tests/test_app.py`; `PACKAGE_MANIFEST.md`, `VERIFICATION.md`, `manifest.sha256`.
+- Rebuilt `dist/SnapBeforeWatchTower` with the unchanged spec and pinned PyInstaller 6.22.3 / Paho MQTT 2.1.0; it reports 0.0.22.
+
+## 0.0.21 — 2026-12-17
+
+### Recursive dataset entries
+
+- Increment 0.0.20 to 0.0.21, exactly one patch step. All earlier entries, disclaimers, commands, exit codes, retention rules, continuation policies, notification behaviour and MQTT topics/contract are preserved.
+- Added: a dataset-file line `NAME: -r` or `NAME: --recursive` covers NAME and every nested filesystem and volume. It is expanded with the read-only `zfs list -H -o name -r -t filesystem,volume NAME`, also in dry-run. Each expanded dataset is processed like a literal line: its own snapshot, non-recursive managed retention, log lines and MQTT planned/failed/skipped item (`item_id` = position in the expanded list). The expansion and any skipped overlaps are written to the terminal and the `.log` file.
+- Added: an expanded dataset that is also a literal line, or was already added by an earlier recursive line, is skipped at the recursive position, so overlapping entries never snapshot a dataset twice. Literal duplicate lines keep their previous behaviour.
+- Added: a missing or unlistable recursive parent is recorded as one failed dataset at its position and follows `continue_on_missing_dataset`/`continue_on_other_failures`, exactly like any other dataset. Safety: a listing that returns a name outside NAME is rejected and nothing from that entry is touched; the parent is always processed first regardless of ZFS output order.
+- Compatibility: ZFS names may contain `:` and spaces, so only the text after the last colon is examined, and only when every word is `-r`/`--recursive`. All other lines keep their literal meaning. An option-like but unsupported suffix (for example `-R`) stays literal, with a warning naming the supported options. A recursive line without a name stops the run with a dataset-file error before Docker/ZFS work. No configuration key was added or changed.
+- Fixed: a dataset file saved with a UTF-8 byte-order mark made the first dataset name start with an invisible character, so ZFS could not find it. The file is now read as `utf-8-sig`; CRLF line endings continue to work.
+- Fixed: a failing `zfs` (or `docker`) child whose output is not valid in the current locale raised `UnicodeDecodeError`. That bypassed `CommandError`/`CalledProcessError`, so the missing-dataset and other-failure continuation policies never applied and the run ended as a generic fatal error. Child output is now decoded with replacement characters.
+- Tests: added `tests/test_recursive.py` (19 tests). It uses a stateful fake `zfs` and `docker` as real child processes on a short PATH in folders with spaces, with closed stdin and the C locale, and runs the built executable as uid 0 in an unprivileged user namespace where available. 18 of the 19 tests fail on 0.0.20; the explicit-duplicate test is a labelled guard test. Updated the exact `--version` assertion.
+- Added `tests/sandbox/` (no `__init__.py`, skipped unless explicitly enabled): `setup.sh`, `teardown.sh`, `run-sandbox.sh`, `test_sandbox_recursive.py` and `README.md`, for real file-backed ZFS pools in disposable VMs. Teardown verifies the pool GUID, verifies that every vdev is a sandbox image file, retries when busy and reports leftovers.
+- Documentation: README (recursive entries, external commands, test description, PATH note for root crontabs), `configs/config-example.toml` and `configs/config.example.md` comments, `configs/datasets.example.txt` (adds a `tank/vm: -r` example line), `commented_code_map.md`, help epilog, `dist/README.md`, `PACKAGE_MANIFEST.md`, `VERIFICATION.md`, `manifest.sha256`.
+- Rebuilt `dist/SnapBeforeWatchTower` with the unchanged spec and pinned PyInstaller 6.22.3 / Paho MQTT 2.1.0.
 
 ## Branch history alignment — 2026-12-04
 
@@ -35,7 +90,7 @@ Each new created release advances by one patch step. The patch component ranges 
 ### Requested private-file removal and folder layout
 
 - Increment 0.0.18 to 0.0.19, exactly one patch step. Preserve all prior release entries and both disclaimer sections unchanged.
-- Remove distributed config.toml, Storage-Docker-Cleanup and AsusN14E-snaplist as explicitly requested. The private datasets file was already absent; keep it absent. Ignore config.toml, datasets, both original host-list names and their lowercase spellings. Earlier release archives are preserved.
+- Remove distributed config.toml and two host-specific dataset-list files (names redacted in 0.0.23) as explicitly requested. The private datasets file was already absent; keep it absent. Ignore config.toml, datasets, both original host-list names and their lowercase spellings. Earlier release archives are preserved.
 - Move config-example.toml, config.example.md and datasets.example.txt into configs/. Add .gitignore exceptions for the directory and these examples so the broad config* privacy rule does not hide them. Keep every one of the 45 TOML setting values and all MQTT topics unchanged.
 - Move mqtt_report.py and mqtt_reporting.py into modules/, add the minimal modules/__init__.py package marker, and update the root CLI/tests to qualified package imports. Preserve SnapBeforeWatchTower.py as the root command entry point, with the same source log location, CLI flags and config path resolution.
 - Adapt the completion adapter's sibling import for both package/frozen execution and direct absolute-path source worker execution. Preserve source/frozen worker commands, credentials-on-stdin, bounded transport, completion/live independence, payloads and job logic.

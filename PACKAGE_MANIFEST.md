@@ -1,39 +1,48 @@
-# Current Git package manifest — SnapBeforeWatchTower 0.0.20
+# Current package manifest — SnapBeforeWatchTower 0.0.23
 
-The 2026-12-02 build-workflow update retains all 26 original Next-branch paths and adds dependencies.txt, for **27 regular files**. No application source, module, test or spec file changes. The executable is rebuilt from that source. Temporary build directories, virtual environments, caches, bytecode, runtime inputs and Git metadata are excluded from this file inventory.
+Release 0.0.23 keeps all 33 paths of 0.0.22 and adds `tests/test_concurrency.py`, for
+**34 regular files**. Nothing was removed. Temporary build directories, virtual
+environments, caches, bytecode, runtime inputs, logs and Git metadata are excluded.
+`tests/sandbox/` intentionally has no `__init__.py`, so the normal test discovery does
+not enter it.
 
-VERSIONING.md is the canonical changelog. Earlier package manifests listed a lowercase compatibility file absent from the Git snapshot; this inventory and its checksums now describe the actual Git tree. No tracked changelog file has been removed. This is a branch build update, not a new numbered application release.
-
-| Project path | Change from the starting Next commit |
+| Project path | Change from 0.0.22 |
 | --- | --- |
-| `.gitignore` | Updated |
+| `.gitignore` | Updated: generic private-file patterns (no host name); more runtime/temp patterns |
 | `PACKAGE_MANIFEST.md` | Updated current file inventory |
-| `README.md` | Updated |
+| `README.md` | Updated: version, same-second log naming, mail attachment selection, private-file wording |
 | `SAFETY.md` | Unchanged |
-| `SnapBeforeWatchTower.py` | Unchanged |
+| `SnapBeforeWatchTower.py` | Fixed: `reserve_log_date()`, `MailTo(log_date=...)`; `__version__` 0.0.23 |
 | `SnapBeforeWatchTower.spec` | Unchanged |
-| `VERIFICATION.md` | Updated |
-| `VERSIONING.md` | Updated |
-| `build-pyinstaller.sh` | Updated |
-| `commented_code_map.md` | Updated |
-| `configs/config-example.toml` | Unchanged |
-| `configs/config.example.md` | Unchanged |
+| `VERIFICATION.md` | Updated: 0.0.23 section with real-ZFS VM results; earlier sections kept as history |
+| `VERSIONING.md` | Updated: 0.0.23 entry; host name redacted from the 0.0.19 entry |
+| `build-pyinstaller.sh` | Unchanged |
+| `commented_code_map.md` | Updated: new function, parameter and tests; private names removed |
+| `configs/config-example.toml` | Updated: version header only |
+| `configs/config.example.md` | Updated: version header only |
 | `configs/datasets.example.txt` | Unchanged |
-| `dependencies.txt` | Added: shared build dependency pins |
-| `dist/README.md` | Updated |
-| `dist/SnapBeforeWatchTower` | Updated |
+| `dependencies.txt` | Unchanged |
+| `dist/README.md` | Updated: 0.0.23 build, checksum, checks, real-ZFS VM result |
+| `dist/SnapBeforeWatchTower` | Rebuilt (0.0.23) |
 | `homeassistant/SnapBeforeWatchtower-mqtt-persistent-notification.yaml` | Unchanged |
 | `homeassistant/live-preview-card.yaml` | Unchanged |
 | `homeassistant/success-failure-automation.yaml` | Unchanged |
-| `manifest.sha256` | Regenerated current checksums |
+| `manifest.sha256` | Regenerated |
 | `modules/__init__.py` | Unchanged |
 | `modules/mqtt_report.py` | Unchanged |
 | `modules/mqtt_reporting.py` | Unchanged |
-| `requirements-build.txt` | Updated |
+| `requirements-build.txt` | Unchanged |
 | `requirements-mqtt.txt` | Unchanged |
-| `tests/test_app.py` | Unchanged |
+| `tests/sandbox/README.md` | Updated: 0.0.23 real-ZFS VM result |
+| `tests/sandbox/run-sandbox.sh` | Unchanged |
+| `tests/sandbox/setup.sh` | Unchanged |
+| `tests/sandbox/teardown.sh` | Unchanged |
+| `tests/sandbox/test_sandbox_recursive.py` | Unchanged |
+| `tests/test_app.py` | Updated: version assertion; non-root test also mocks the timestamp claim |
+| `tests/test_concurrency.py` | **Added**: same-second run regression tests (6) |
 | `tests/test_mqtt.py` | Unchanged |
+| `tests/test_recursive.py` | Updated: optional per-dataset delay in the fake `zfs` |
 
-manifest.sha256 contains SHA-256 checksums for all other 26 files, excluding only itself. dist/ contains the executable and README. File modes are preserved.
-
-The 2026-12-04 main-to-Next merge retains this same 27-path set and the verified executable unchanged. Only the merge verification, changelog, this package note and checksums differ from the preceding Next build commit. The merge reconnects history without introducing a numbered application release.
+`manifest.sha256` contains SHA-256 checksums for the other 33 files, excluding only itself.
+File modes are preserved: `build-pyinstaller.sh`, the three sandbox scripts and the
+executable are executable.

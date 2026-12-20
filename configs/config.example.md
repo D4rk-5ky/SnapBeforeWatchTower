@@ -1,4 +1,4 @@
-# SnapBeforeWatchTower configuration reference — 0.0.20
+# SnapBeforeWatchTower configuration reference — 0.0.23
 
 This Markdown file is a reference, not an input file. The app reads TOML through
 `-c CONFIG`. The loadable, fully commented example is
@@ -13,6 +13,10 @@ shows usage and `--version` prints the version without operations. The frozen
 `./dist/SnapBeforeWatchTower` accepts the same flags. The build helper's
 `-h`/`--help` and `--version` inspect its requirements/version without build work;
 with no arguments it rebuilds the executable and replaces generated artifacts.
+
+The dataset_file lists one dataset per line; `NAME: -r` or `NAME: --recursive`
+also covers every nested filesystem/volume (expanded with a read-only `zfs list -r`,
+also in dry-run). See README.md "Recursive entries".
 
 Relative dataset/TLS paths in TOML use its directory; the `-c` path itself uses
 the shell working directory. Only dataset_file expands `~`. Completion reports

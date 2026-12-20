@@ -13,8 +13,9 @@ names a finished setup, the process runs as root, and the sandbox pool is import
 
 - Linux with the OpenZFS kernel module and `zfsutils-linux`. On Debian, ZFS is in
   `contrib` and needs `zfs-dkms` plus the matching `linux-headers-$(uname -r)`.
-  Passed 7/7 for 0.0.22 in throwaway VMs on Ubuntu 24.04 (OpenZFS 2.2.2) and Debian 13
-  (2.3.9); Ubuntu 26.04 (2.4.1) was covered only by a 0.0.21 run (see `VERIFICATION.md`).
+  Passed 7/7 for 0.0.23 in a throwaway Ubuntu 24.04 VM (OpenZFS 2.2.2), and for 0.0.22
+  on Ubuntu 24.04 and Debian 13 (2.3.9); Ubuntu 26.04 (2.4.1) was covered only by a 0.0.21
+  run (see `VERIFICATION.md`).
 - Root, Python 3.11+, `truncate`, `mktemp`, `sha256sum`, `awk`, `mountpoint`.
 - Optional: `paho-mqtt` for the system `python3` (source-mode MQTT secret test; skipped
   without it). The dist executable bundles Paho.

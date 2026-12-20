@@ -1,6 +1,75 @@
-# Release verification — SnapBeforeWatchTower 0.0.22
+# Release verification — SnapBeforeWatchTower 0.0.23
 
-## Current executable rebuild — 2026-12-20
+## 0.0.23 — 2026-12-20
+
+Starting point: Next commit `233bdc5` (0.0.22, 33 files). Change: same-second log fix,
+privacy clean-up of `.gitignore`/docs, new `tests/test_concurrency.py`, rebuilt executable.
+
+- Build host: Ubuntu 26.04.1 LTS, Linux x86_64, Python 3.14.4, glibc 2.43. Build
+  dependencies: PyInstaller 6.22.3, Paho MQTT 2.1.0; resolved: pyinstaller-hooks-contrib
+  2026.11, packaging 26.4, setuptools 84.2.1, altgraph 0.17.5.
+- Normal suite: `python3 -B -m unittest discover -s tests -v`, **115 tests passed, none
+  skipped**, with paho-mqtt 2.1.0 (the whole supported `>=2.1,<3` range today), the new
+  executable in an unprivileged user namespace and the offline Home Assistant templates.
+  No hidden traceback or logging error appeared in the output.
+- Regression proof: the end-to-end same-second test fails on the 0.0.22 source (one shared
+  log group) and passes on 0.0.23; five further runs passed (timing stability). The new
+  unit tests fail on 0.0.22 because the API they test does not exist there; the
+  newest-file mail fallback test is a labelled guard test.
+- Four extra executable checks passed (recursive dry-run, recursive retention, missing
+  recursive parent, two executables in the same second), using fake ZFS/Docker, short
+  PATH, closed stdin, C locale and paths with spaces, as uid 0 in a user namespace.
+- `--help`/`--version` of the source, executable and build script report 0.0.23; the
+  executable without `-c` exits 2. `dist/` holds exactly the executable and README.
+- Shell scripts: `bash -n` passed for all four; no unquoted variable is used as a command.
+- Code map: every Python function/class and every shell function is named in
+  `commented_code_map.md`.
+- Privacy: text files, file names, and the executable plus all 482 decompressed
+  PyInstaller archive members were searched for the build host's user, host, home path,
+  working-folder names and a known private host name; no matches (positive control
+  matched). Git history was audited separately; see the release notes.
+
+Executable SHA-256: `7b5d5ee06d4829a5ba1bc884b6112c68006ac24ba67eff2671f97ee3b5d04074`.
+
+### Real ZFS in a throwaway VM — 2026-12-20
+
+The delivered 0.0.23 ZIP (SHA-256 checked inside the VM) was extracted into a folder whose
+path contains spaces in a throwaway QEMU/KVM VM made from the official Ubuntu 24.04 cloud
+image (signed checksum list and image checksum verified). The VM had an extra blank
+2 GiB virtual disk and was deleted afterwards.
+
+| Check | Ubuntu 24.04.5 LTS |
+| --- | --- |
+| glibc / Python / OpenZFS | 2.39 / 3.12.3 / 2.2.2 |
+| `dist/SnapBeforeWatchTower --version` | 0.0.23 |
+| Normal suite, 115 tests, as an unprivileged user (paho-mqtt 2.1.0) | pass, 1 skipped¹ |
+| `tests/sandbox/run-sandbox.sh` as root, 7 tests, source and executable | 7/7 pass, none skipped; teardown complete |
+| Recursive `create` on a pool on the blank disk² | pass (source and executable) |
+| Recursive `delete`/retention on that pool² | pass (source and executable) |
+| Two jobs started in the same second on that pool³ | pass (source and executable) |
+| Pools or sandbox folders left afterwards | none |
+
+1. The executable-in-user-namespace test: Ubuntu 24.04 does not permit unprivileged user
+   namespaces by default. The sandbox ran the executable as real root instead.
+2. Filesystems `data`, `data/a`, `data/a/deep`, `data/b`, `other` and an unlisted
+   `skip`; dataset file `POOL/data: --recursive` and `POOL/other`. Each run used an empty
+   environment with `PATH=<docker stub>:/usr/sbin:/usr/bin:/sbin:/bin`, `LC_ALL=C` and
+   closed stdin: exit 0, exactly 5 managed snapshots on the 5 expected datasets, the
+   expansion logged, no traceback, `skip` untouched. Delete mode with `retain_count = 0`
+   removed an old managed snapshot on `data/a/deep` and kept a manual snapshot on `data/b`.
+3. Job 1 `POOL/data: -r`, job 2 `POOL/other` plus a missing dataset, default log prefix,
+   started 50 ms into the same second: exit 0 and 1, two log groups in adjacent seconds,
+   two digest files, each `.log` containing only its own job, the only `.err` belonging
+   to the failing job, and the expected 5 managed snapshots.
+
+Docker was a stub that prints one line; real Docker digest capture was not exercised.
+
+Limits: Debian 13 and Ubuntu 26.04 real ZFS were not run for 0.0.23. No real Docker
+daemon, mail delivery or MQTT broker was used (MQTT only against a closed local port in
+the sandbox). ShellCheck was not available. Python 3.11 and 3.13 were not tested; 3.12
+(VM) and 3.14 (build host) were.
+
+## Earlier 0.0.22 rebuild — 2026-12-20 (historical)
 
 Rebuilt from Next commit `4b90c4c924369752d6e1d983d6f0aa2dbbaffd8e` in a clean temporary
 project copy using the unchanged `./build-pyinstaller.sh` and `dependencies.txt`.

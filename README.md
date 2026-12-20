@@ -25,7 +25,7 @@ You are responsible for reviewing the code, testing it in a safe environment, ma
 
 ---
 
-SnapBeforeWatchTower **0.0.22** creates ZFS snapshots for datasets listed in a text file (optionally including every nested dataset), records Docker image digests during `create` runs, and removes old matching snapshots and log groups according to an age/count retention policy. Configuration is supplied through one TOML file.
+SnapBeforeWatchTower **0.0.23** creates ZFS snapshots for datasets listed in a text file (optionally including every nested dataset), records Docker image digests during `create` runs, and removes old matching snapshots and log groups according to an age/count retention policy. Configuration is supplied through one TOML file.
 
 The application does **not** start Watchtower, update containers, restore data, stop services, or create application-consistent snapshots.
 
@@ -338,7 +338,9 @@ PREFIX-Date-YYYY-MM-DD_HH_MM_SS.err
 PREFIX-Date-YYYY-MM-DD_HH_MM_SS.digest
 ```
 
-An empty current `.err` is removed at the end of the run, including dry-run. Mail reads the newest log/error files independently, so a report can include an older non-empty error file when the current one is unavailable. Private `config.toml`, `datasets`, `Storage-Docker-Cleanup`, and `AsusN14E-snaplist` files are not distributed and are ignored by Git (including lowercase host-list spellings). Create your own config/dataset list from the examples in `configs/`.
+Each run claims its own timestamp: the `.log` file is created exclusively at start-up, and if another run with the same prefix already holds that second (for example two cron entries for different configurations at the same minute), the run waits for the next free second. Two runs therefore never share a `.log`/`.err`/`.digest` group. Giving each scheduled job its own `[logging].prefix` still keeps their files easier to tell apart.
+
+An empty current `.err` is removed at the end of the run, including dry-run. Mail attaches the current run's own `.log` and non-empty `.err`; only when one of them is unavailable does it fall back to the newest file with the same prefix, so such a report can include an older non-empty error file. Private runtime files (your `config.toml` and dataset lists such as `datasets` or `*-snaplist`) are not distributed and are ignored by Git. Create your own config/dataset list from the examples in `configs/`.
 
 Managed old log/digest files are grouped by timestamp and use the same `older_than`/`retain_count` policy as snapshots.
 

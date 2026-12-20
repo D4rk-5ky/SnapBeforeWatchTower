@@ -1,33 +1,53 @@
+# Private runtime configuration (may contain MQTT credentials) and dataset lists.
+# Real files must never be committed; only the sanitized examples below are allowed.
 config*
+datasets*
+full-snaplist
+snaplist*
+*-[Ss]naplist
+*-[Cc]leanup
+*.local.toml
+.env
+.env.*
+
+# Approved, sanitized examples (re-allowed after the broad rules above).
 !configs/
 !configs/config-example.toml
 !configs/config.example.md
-
 !configs/datasets.example.txt
 
-datasets
-
-full-snaplist
-
-snaplist*
-
+# Runtime output: logs, Docker digest records, PID/lock files.
 logs/
+*.log
+*.err
+*.digest
+*.pid
+*.lock
+
+# Python caches and test caches.
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.coverage
+htmlcov/
+
+# Build state and virtual environments.
 build/
 .venv-build/
 .venv/
 venv/
 .build-pyinstaller/
+*.egg-info/
 dist/*
 !dist/README.md
 !dist/SnapBeforeWatchTower
-*.egg-info/
 
-# Private runtime configuration and host-specific dataset lists (not distributed).
-config.toml
-Storage-Docker-Cleanup
-storage-docker-cleanup
-AsusN14E-snaplist
-asusn14e-snaplist
+# Release archives, editor backups and temporary files.
+*.zip
+*.tar.gz
+*~
+*.swp
+*.bak
+*.tmp
+.idea/
+.vscode/

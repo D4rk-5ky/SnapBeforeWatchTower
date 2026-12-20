@@ -1,4 +1,4 @@
-# SnapBeforeWatchTower 0.0.22 configuration example.
+# SnapBeforeWatchTower 0.0.23 configuration example.
 # From the project root: cp configs/config-example.toml config.toml
 # and cp configs/datasets.example.txt datasets. Edit both private files, then run:
 #   sudo python3 SnapBeforeWatchTower.py -c config.toml

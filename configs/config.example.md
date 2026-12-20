@@ -1,4 +1,4 @@
-# SnapBeforeWatchTower configuration reference — 0.0.22
+# SnapBeforeWatchTower configuration reference — 0.0.23
 
 This Markdown file is a reference, not an input file. The app reads TOML through
 `-c CONFIG`. The loadable, fully commented example is

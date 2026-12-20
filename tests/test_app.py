@@ -474,6 +474,7 @@ class BehaviorTests(unittest.TestCase):
             with patch.object(sys, 'argv', ['app', '-c', str(config)]), \
                  patch.object(app.os, 'geteuid', return_value=1000, create=True), \
                  patch.object(app, 'pick_log_folder', return_value='mock-logs'), \
+                 patch.object(app, 'reserve_log_date', return_value='2000-01-01_00_00_00'), \
                  patch.object(app, 'setup_logger', return_value=(self.log, self.err, 'unused.err')), \
                  patch.object(app.subprocess, 'run') as run, patch.object(app.subprocess, 'Popen') as popen:
                 with self.assertRaises(SystemExit) as failure:
@@ -873,7 +874,7 @@ class CLITests(unittest.TestCase):
     def test_version_exits_without_config(self):
         result = self.run_cli('--version')
         self.assertEqual(result.returncode, 0, (result.stdout, result.stderr))
-        self.assertEqual(result.stdout.strip(), 'SnapBeforeWatchTower.py 0.0.22')
+        self.assertEqual(result.stdout.strip(), 'SnapBeforeWatchTower.py 0.0.23')
         self.assertEqual(result.stderr, '')
 
     def test_config_is_required_and_retired_operational_flags_are_rejected(self):

@@ -8,6 +8,7 @@ import subprocess
 import argparse
 import glob
 import sys
+import time
 from typing import List, NamedTuple, Tuple, Optional
 import tempfile
 import tomllib
@@ -15,7 +16,7 @@ from pathlib import Path
 from modules.mqtt_report import RunReporter, validate_config as validate_mqtt_config, worker as mqtt_worker
 from modules.mqtt_reporting import capture_command, run_worker_if_requested
 
-__version__ = "0.0.22"
+__version__ = "0.0.23"
 
 class CustomLogger(logging.Logger):
     def __init__(self, name, log_filename):
@@ -137,6 +138,35 @@ def pick_log_folder(script_log_folder: str, tmp_name: str = "SnapBeforeWatchTowe
     """
     os.makedirs(script_log_folder, exist_ok=True)
     return script_log_folder
+
+
+def reserve_log_date(log_folder: str, prefix: str, attempts: int = 30) -> str:
+    """Claim a run timestamp no other run with the same prefix uses; return it.
+
+    Log files are named PREFIX-Date-YYYY-MM-DD_HH_MM_SS.{log,err,digest}. Two runs
+    with the same prefix that start within the same second (for example two cron
+    entries for different configurations at the same minute) used to share one
+    group: each success mail then carried the other job's output, and a run that
+    finished first could delete the shared .err while the other was still writing
+    to it. The .log file is created with O_EXCL as the claim; when that second is
+    already taken, wait for the next second and try again. File names, retention
+    grouping and mail selection keep their existing format.
+    """
+    for _ in range(attempts):
+        current = datetime.datetime.now()
+        log_date = current.strftime('%Y-%m-%d_%H_%M_%S')
+        group = [os.path.join(log_folder, f"{prefix}-Date-{log_date}.{ext}") for ext in ('log', 'err', 'digest')]
+        if not any(os.path.lexists(path) for path in group[1:]):
+            try:
+                os.close(os.open(group[0], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666))
+                return log_date
+            except FileExistsError:
+                pass
+        time.sleep(max(0.0, 1.0 - current.microsecond / 1_000_000) + 0.01)
+    raise RuntimeError(
+        f"Could not claim a unique log file name in {log_folder} after {attempts} attempts; "
+        "another run with the same [logging].prefix appears to be starting every second."
+    )
 
 
 class CommandError(RuntimeError):
@@ -466,12 +496,23 @@ def MailTo(
     title="",
     comment="",
     name="",
+    log_date=None,
 ):
     """Put the run name and comment in the body; keep the caller's subject intact."""
     print_separator(logger)
     logger.info("Preparing email report...")
 
     newest_log, newest_err = get_newest_files(log_folder, prefix)
+    if log_date:
+        # Prefer this run's own files, so a concurrent run with the same prefix
+        # cannot supply the report; fall back to the newest file only when the
+        # current one is unavailable (the existing behaviour).
+        current_log = os.path.join(log_folder, f"{prefix}-Date-{log_date}.log")
+        current_err = os.path.join(log_folder, f"{prefix}-Date-{log_date}.err")
+        if os.path.isfile(current_log):
+            newest_log = current_log
+        if os.path.isfile(current_err):
+            newest_err = current_err
 
     attachment_files = []
     body = ""
@@ -1027,7 +1068,6 @@ def run(args, reporter):
     report_comment = getattr(args, "report_comment", "")
     report_prefix = "SnapBeforeWatchTower DRY-RUN" if dry_run else "SnapBeforeWatchTower"
 
-    log_date = datetime.datetime.now().strftime('%Y-%m-%d_%H_%M_%S')
     # Use the fixed application-local log folder; propagate failure without fallback.
     # In a PyInstaller one-file build, __file__ points into the temporary bundle
     # extraction directory. runtime_base_dir() keeps build output clean by using
@@ -1035,6 +1075,9 @@ def run(args, reporter):
     # the existing source-mode location and sensible deployed-binary behavior.
     preferred_log_folder = os.path.join(runtime_base_dir(), "logs")
     log_folder = pick_log_folder(preferred_log_folder)
+    # A unique timestamp per run, even when another run with the same prefix
+    # starts in the same second; see reserve_log_date().
+    log_date = reserve_log_date(log_folder, log_prefix)
 
     # Create separate loggers for main logs and error logs
     logger, error_logger, err_filepath = setup_logger(log_folder, log_date, prefix=log_prefix)
@@ -1068,7 +1111,7 @@ def run(args, reporter):
                     error_logger,
                     recipient=args.send_mail,
                     log_folder=log_folder,
-                    prefix=log_prefix, title=report_title, comment=report_comment, name=report_name,
+                    prefix=log_prefix, title=report_title, comment=report_comment, name=report_name, log_date=log_date,
                     subject=f"{report_prefix} FAILED - not run as root",
                     intro=msg,
                 )
@@ -1201,7 +1244,7 @@ def run(args, reporter):
                     error_logger,
                     recipient=args.send_mail,
                     log_folder=log_folder,
-                    prefix=log_prefix, title=report_title, comment=report_comment, name=report_name,
+                    prefix=log_prefix, title=report_title, comment=report_comment, name=report_name, log_date=log_date,
                     subject=f"{report_prefix} FAILED - dataset command failure",
                     intro=(
                         ("SnapBeforeWatchTower dry-run continued past configured per-dataset ZFS command failures, but the run " if dry_run
@@ -1224,7 +1267,7 @@ def run(args, reporter):
                     error_logger,
                     recipient=args.send_mail,
                     log_folder=log_folder,
-                    prefix=log_prefix, title=report_title, comment=report_comment, name=report_name,
+                    prefix=log_prefix, title=report_title, comment=report_comment, name=report_name, log_date=log_date,
                     subject=f"{report_prefix} FAILED - missing dataset",
                     intro=(
                         (
@@ -1254,7 +1297,7 @@ def run(args, reporter):
                     error_logger,
                     recipient=args.send_mail,
                     log_folder=log_folder,
-                    prefix=log_prefix, title=report_title, comment=report_comment, name=report_name,
+                    prefix=log_prefix, title=report_title, comment=report_comment, name=report_name, log_date=log_date,
                     subject=f"{report_prefix} FAILED - logs attached",
                     intro=("SnapBeforeWatchTower dry-run failed. See attached logs." if dry_run else "SnapBeforeWatchTower failed. See attached logs."),
                 )
@@ -1275,7 +1318,7 @@ def run(args, reporter):
                     error_logger,
                     recipient=args.send_mail,
                     log_folder=log_folder,
-                    prefix=log_prefix, title=report_title, comment=report_comment, name=report_name,
+                    prefix=log_prefix, title=report_title, comment=report_comment, name=report_name, log_date=log_date,
                     subject=f"{report_prefix} SUCCESS - logs attached",
                     intro=("SnapBeforeWatchTower dry-run completed successfully. Logs attached." if dry_run else "SnapBeforeWatchTower completed successfully. Logs attached."),
                 )

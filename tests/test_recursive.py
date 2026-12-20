@@ -36,6 +36,14 @@ with open(os.path.join(here, "calls.jsonl"), "a", encoding="utf-8") as handle:
     handle.write(json.dumps({"argv": sys.argv[1:], "stdin_open": stdin_open,
                              "path": os.environ.get("PATH", "")}) + "\n")
 args = sys.argv[1:]
+# Optional per-dataset delay (concurrency tests): sleep, then reload the state another
+# process may have changed in the meantime.
+delay = state.get("delays", {}).get(args[-1].split("@")[0] if args else "", 0)
+if delay:
+    import time
+    time.sleep(delay)
+    with open(state_path, encoding="utf-8") as handle:
+        state = json.load(handle)
 
 def save():
     with open(state_path, "w", encoding="utf-8") as handle:
